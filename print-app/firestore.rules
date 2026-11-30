@@ -1,5 +1,5 @@
 rules_version = '2';
-// checkin-app과 같은 Firebase 프로젝트라면 이 파일 전체를 콘솔 규칙 탭에 붙여넣으세요.
+// EXPO 앱(cards)·checkin-app(checkins) 규칙이 함께 들어 있어, 어느 프로젝트에 게시해도 기존 앱이 그대로 동작합니다.
 //
 // 3D프린터 앱 v2 보안 구조
 //  - 학생(익명 로그인): 본인 예약만. 다른 기기에서는 학번+비밀번호로 열람권(printGrants) 획득
@@ -16,6 +16,15 @@ service cloud.firestore {
                    && request.resource.data.name is string
                    && request.resource.data.days is list
                    && request.resource.data.days.size() == 33;
+    }
+
+    // ---- 기존 EXPO 디지털 프로필 앱 (루트 firestore.rules와 동일) ----
+    match /cards/{cardId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if request.resource.data.id == resource.data.id
+                    && request.resource.data.editKey == resource.data.editKey;
+      allow delete: if true;
     }
 
     // ---- 공통 ----
