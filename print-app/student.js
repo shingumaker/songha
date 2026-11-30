@@ -23,11 +23,11 @@ function shell(inner, back = true) {
   $app().innerHTML = `<div class="stu">
     <header class="s-top">
       ${back ? `<a class="s-back" href="#/">‹ 처음으로</a>` : `<span class="s-brand">${LOGO}${esc(C.CENTER_NAME)}</span>`}
-      ${isSharedDevice() ? `<button class="s-btn small" id="endBtn">이용 종료</button>` : back ? "" : `<a class="s-staff" href="#/staff">운영자</a>`}
+      ${isSharedDevice() ? `<button class="s-btn small" id="endBtn">이용 종료</button>` : ""}
     </header>
     ${isSharedDevice() ? `<div class="s-note">공용 PC입니다. 다 쓰면 <b>이용 종료</b>를 눌러 주세요.</div>` : ""}
     <main>${inner}</main>
-    <footer class="s-foot"><span><b>장소</b> ${esc(C.LOCATION)}</span><span><b>문의</b> ${esc(C.CONTACT)}</span></footer>
+    <footer class="s-foot"><span><b>장소</b> ${esc(C.LOCATION)}</span><span><b>문의</b> ${esc(C.CONTACT)}</span>${!back && !isSharedDevice() ? `<a class="s-staff" href="#/staff">운영자</a>` : ""}</footer>
   </div>`;
   const e = document.getElementById("endBtn");
   if (e) e.onclick = () => logout("이용을 종료했습니다.");

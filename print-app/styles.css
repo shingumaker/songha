@@ -14,7 +14,8 @@ button, input, select, textarea { font: inherit; }
 .s-brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 14px; }
 .logo { width: 26px; height: 26px; flex: none; }
 .s-back { font-weight: 700; text-decoration: none; min-height: 44px; display: flex; align-items: center; }
-.s-staff { font-size: 12px; color: #5B5446; }
+.s-staff { justify-self: end; margin-top: 14px; padding: 4px 8px; font-size: 11px; color: #E3D3B4; text-decoration: none; }
+.s-staff:hover, .s-staff:focus-visible { color: #5B5446; }
 .s-note { background: #FFE7A6; border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
 .s-foot { display: grid; gap: 2px; font-size: 12px; color: #5B5446; padding: 18px 4px 0; }
 .bubble { display: inline-block; position: relative; background: #fff; border: 2px solid #1F1F1F; border-radius: 999px; padding: 6px 16px; font-size: 13px; margin-top: 4px; }
