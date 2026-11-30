@@ -36,6 +36,7 @@
 
 ## 배포 체크리스트
 
+0. Firebase 프로젝트: **shingu-3dprint** (shingumaker 계정). 아래 작업은 모두 이 프로젝트에서 합니다.
 1. Firebase 콘솔 → Authentication → 로그인 방법: **익명**, **Google** 사용 설정 → 설정 → 승인된 도메인에 Vercel 주소 추가
 2. Firestore → 규칙: `firestore.rules` 전체 붙여넣고 게시
 3. Firestore → 데이터: 아래 두 문서를 직접 생성

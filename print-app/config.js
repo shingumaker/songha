@@ -4,15 +4,14 @@
 // ============================================================
 
 // Firebase 콘솔 → 프로젝트 설정 → 일반 → "내 앱" 웹 앱 설정 값.
-// 기본값은 checkin-app과 같은 프로젝트(online-mission)입니다.
-// 같은 프로젝트를 쓰면 README의 "보안 규칙" 단계에서 규칙을 합쳐 게시해야 합니다.
+// shingumaker 계정의 3D프린터 전용 프로젝트(shingu-3dprint)입니다.
 export const firebaseConfig = {
-  apiKey: "AIzaSyBbhcl9JBIeDVB-exWg0u6wv3zXhy7Dzow",
-  authDomain: "online-mission.firebaseapp.com",
-  projectId: "online-mission",
-  storageBucket: "online-mission.firebasestorage.app",
-  messagingSenderId: "885880567048",
-  appId: "1:885880567048:web:b88611d9c200f9b936a8bd"
+  apiKey: "AIzaSyB2KtFcG6MMYM4dk36rOctxNi3KRJzKN_4",
+  authDomain: "shingu-3dprint.firebaseapp.com",
+  projectId: "shingu-3dprint",
+  storageBucket: "shingu-3dprint.firebasestorage.app",
+  messagingSenderId: "501882907890",
+  appId: "1:501882907890:web:25ce835fe7e7007017b46b"
 };
 
 // 운영자(매니저·관리자)는 구글 계정으로 로그인합니다. PIN은 쓰지 않습니다.
