@@ -178,3 +178,49 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .s-card input, .s-card textarea, .s-card select { width: 100%; min-width: 0; }
 .s-pills, .s-times { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .s-files { flex-wrap: wrap; }
+
+/* ---------- 운영자 화면: 사진 촬영·선택 ---------- */
+.o-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.o-shot-btn { display: flex !important; align-items: center; justify-content: center; min-height: 52px; border: 1px dashed #1F9D7F; border-radius: 10px; background: #F0FDF9; color: #157F66 !important; font-size: 15px !important; font-weight: 600 !important; cursor: pointer; margin: 0 !important; }
+.o-thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.o-thumb { position: relative; width: 88px; height: 88px; }
+.o-thumb img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; border: 1px solid #E5E7EB; }
+.o-thumb button { position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: #111827; color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+
+/* ---------- 운영자 화면: 휴대폰 ---------- */
+@media (max-width: 640px) {
+  .o-wrap { padding: 0 12px; }
+  .ops main.o-wrap { padding-top: 14px; padding-bottom: 96px; }
+  .o-top .o-wrap { gap: 6px; min-height: 0; padding-top: 10px; padding-bottom: 8px; }
+  .o-nav { width: 100%; flex-wrap: nowrap; overflow-x: auto; gap: 4px; -webkit-overflow-scrolling: touch; }
+  .o-nav a, .o-nav .o-role, .o-nav .o-btn { flex: none; white-space: nowrap; }
+  .o-nav a { padding: 8px 10px; border-radius: 8px; background: #F3F4F6; }
+  .o-head h1 { font-size: 19px; }
+  .o-card { padding: 14px 12px; overflow-x: visible; }
+  .o-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .o-kpi { padding: 10px; } .o-kpi b { font-size: 20px; } .o-kpi span { font-size: 11px; }
+  .o-info { gap: 6px 14px; padding: 10px 12px; }
+  .o-grid { grid-template-columns: 1fr; }
+  .o-search { min-width: 0; width: 100%; }
+  /* iOS 확대 방지: 입력칸 16px */
+  .ops input:not([type=checkbox]):not([type=radio]), .ops select, .ops textarea { font-size: 16px; width: 100%; }
+  .o-btn { min-height: 44px; } .o-btn.small { min-height: 40px; padding: 0 12px; }
+  .o-printers { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .o-pchip { padding: 8px 6px; text-align: center; } .o-pchip small { display: none; }
+  .o-row .o-radio { flex: 1 1 30%; justify-content: center; min-height: 44px; border: 1px solid #D1D5DB; border-radius: 8px; }
+  .o-check { align-items: flex-start !important; }
+  /* 저장 버튼은 화면 아래에 고정 */
+  .o-savebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #E5E7EB; flex-wrap: nowrap; }
+  .o-savebar .o-btn.primary { flex: 1; }
+  /* 표 → 카드 */
+  .o-table { min-width: 0; }
+  .o-table thead { display: none; }
+  .o-table, .o-table tbody, .o-table tr, .o-table td { display: block; width: 100%; }
+  .o-table tr { border: 1px solid #E5E7EB; border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; background: #fff; }
+  .o-table td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid #F3F4F6; text-align: right; }
+  .o-table td:last-child { border-bottom: 0; }
+  .o-table td[data-label]::before { content: attr(data-label); color: #6B7280; font-size: 12px; text-align: left; flex: none; }
+  .o-table td:empty { display: none; }
+  .o-table td.o-actions { justify-content: stretch; }
+  .o-table td.o-actions > * { flex: 1; }
+}
