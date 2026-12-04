@@ -249,8 +249,30 @@ async function detail(r) {
     ${tl}</section>
     ${done.length ? `${sec("출력 완료 사진")}<div class="s-photos">${done.map((p) => `<img src="${p.data}" alt="">`).join("")}</div>` : ""}
     ${usage.length ? `${sec("활용 사진")}<div class="s-photos">${usage.map((p) => `<img src="${p.data}" alt="">`).join("")}</div>` : ""}
-    <div class="s-act">${act}</div>`;
+    <div class="s-act">${act}</div>
+    ${C.KAKAO_CHANNEL_URL ? `<a class="s-btn kakao big" id="askBtn" href="${esc(C.KAKAO_CHANNEL_URL)}" target="_blank" rel="noopener">이 예약으로 카카오톡 문의하기</a>
+    <p class="hint">누르면 학번·이름·파일명·예약일시가 복사됩니다. 채팅창에 <b>붙여넣기</b> 후 질문을 적어 주세요.</p>` : ""}`;
+  const ask = document.getElementById("askBtn");
+  if (ask) ask.onclick = () => copyText(askText(r));
   bindDetail(r);
+}
+
+// 카카오톡 문의용 예약 정보 (채널 채팅은 메시지 미리 채우기를 지원하지 않아 복사 후 붙여넣기)
+function askText(r) {
+  return ["[3D프린터 문의]", `학번: ${r.studentNo}`, `이름: ${r.name}`,
+    `파일명: ${r.record?.title || "현장 작성 전"}`, `예약일시: ${dateLabel(r.date)} ${r.time} · 파일 ${r.files}개`,
+    `예약번호: ${r.id}`, "문의 내용: "].join("\n");
+}
+function copyText(text) {
+  let ok = false;
+  try {
+    const t = document.createElement("textarea");
+    t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+    ok = document.execCommand("copy"); t.remove();
+  } catch { /* 무시 */ }
+  if (!ok && navigator.clipboard) navigator.clipboard.writeText(text).then(() => { ok = true; }).catch(() => {});
+  toast(ok || navigator.clipboard ? "예약 정보가 복사됐어요. 채팅창에 붙여넣기 해 주세요." : "복사하지 못했습니다. 예약 정보를 직접 적어 주세요.");
 }
 
 function hist(status) { return fb.arrayUnion({ status, at: Date.now(), by: "student" }); }
