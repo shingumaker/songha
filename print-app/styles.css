@@ -87,6 +87,9 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .check { display: flex !important; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; font-size: 13px; }
 .check input { width: 20px; height: 20px; accent-color: #1F9D7F; }
 .s-sum { background: #1F9D7F; color: #fff; border: 2px solid #1F1F1F; border-radius: 12px; padding: 12px 14px; font-weight: 700; }
+.s-filter { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.s-filter span { background: #FFC83D; border: 2px solid #1F1F1F; border-radius: 6px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
+.s-filter select { flex: 1; min-width: 0; padding: 8px 10px; border: 2px solid #1F1F1F; border-radius: 10px; background: #fff; }
 .s-rec { display: grid; gap: 2px; background: #fff; border: 2px solid #1F1F1F; border-radius: 12px; padding: 12px 14px; color: #1F1F1F; text-decoration: none; margin-bottom: 8px; }
 .s-rec.on { box-shadow: 4px 4px 0 #1F1F1F; } .s-rec small { color: #5B5446; }
 .badge { justify-self: start; display: inline-block; border: 2px solid #1F1F1F; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 900; background: #FFE7A6; }

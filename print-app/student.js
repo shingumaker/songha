@@ -188,20 +188,33 @@ export function find() {
 }
 
 // ---------- 내 현황판 ----------
+const FILTER_MIN = 4; // 기록이 이 개수 이상이면 날짜 선택 표시
+let myDate = ""; // "" = 전체
 export function my(sel) {
   const sn = mySn();
   if (!sn) { location.hash = "#/find"; return; }
-  shell(`<h1 class="s-h1 g">내 현황판</h1><p class="s-lead">학번 ${esc(sn)}의 예약·이용 기록입니다.</p><div id="list"><p class="hint">불러오는 중…</p></div><div id="detail"></div>`);
-  unsubs.push(fb.onSnapshot(fb.query(col.req, fb.where("studentNo", "==", sn)), (s) => {
-    const rows = s.docs.map((d) => d.data()).sort((a, b) => b.createdAt - a.createdAt);
-    const list = document.getElementById("list");
+  shell(`<h1 class="s-h1 g">내 현황판</h1><p class="s-lead">학번 ${esc(sn)}의 예약·이용 기록입니다.</p><div id="filter"></div><div id="list"><p class="hint">불러오는 중…</p></div><div id="detail"></div>`);
+  let rows = [];
+  const render = () => {
+    const list = document.getElementById("list"), filter = document.getElementById("filter");
     if (!list) return;
-    list.innerHTML = rows.length ? rows.map((r) => `<a class="s-rec ${r.id === sel ? "on" : ""}" href="#/my/${esc(r.id)}">
+    const dates = [...new Set(rows.map((r) => r.date))].sort().reverse();
+    if (myDate && !dates.includes(myDate)) myDate = "";
+    filter.innerHTML = rows.length >= FILTER_MIN ? `<label class="s-filter"><span>날짜</span>
+      <select id="myDate"><option value="">전체 (${rows.length}건)</option>${dates.map((d) => `<option value="${esc(d)}" ${d === myDate ? "selected" : ""}>${dateLabel(d)} (${rows.filter((r) => r.date === d).length}건)</option>`).join("")}</select></label>` : "";
+    const sd = document.getElementById("myDate");
+    if (sd) sd.onchange = () => { myDate = sd.value; if (sel) { sel = null; history.replaceState(null, "", "#/my"); } render(); };
+    const shown = myDate ? rows.filter((r) => r.date === myDate) : rows;
+    list.innerHTML = shown.length ? shown.map((r) => `<a class="s-rec ${r.id === sel ? "on" : ""}" href="#/my/${esc(r.id)}">
       <span class="badge b-${r.status}">${STATUS[r.status]?.label || r.status}</span>
       <b>${dateLabel(r.date)} ${esc(r.time)} · 파일 ${r.files}개</b><small>${esc(r.record?.title || "요청서는 당일 현장에서 작성")}</small></a>`).join("")
       : `<p class="hint">예약 기록이 없습니다. <a href="#/new">예약하기</a></p>`;
-    const r = rows.find((x) => x.id === sel) || rows.find((x) => !["surveyed", "canceled", "noshow"].includes(x.status)) || rows[0];
-    if (r) detail(r);
+    const r = rows.find((x) => x.id === sel) || shown.find((x) => !["surveyed", "canceled", "noshow"].includes(x.status)) || shown[0];
+    if (r) detail(r); else document.getElementById("detail").innerHTML = "";
+  };
+  unsubs.push(fb.onSnapshot(fb.query(col.req, fb.where("studentNo", "==", sn)), (s) => {
+    rows = s.docs.map((d) => d.data()).sort((a, b) => b.createdAt - a.createdAt);
+    render();
   }, () => { document.getElementById("list").innerHTML = `<p class="err">기록을 볼 수 없습니다. <a href="#/find">학번과 비밀번호로 다시 조회</a>해 주세요.</p>`; }));
 }
 
