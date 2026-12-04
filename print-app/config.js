@@ -36,7 +36,7 @@ export const PRIVACY_CONTACT = "창의융합혁신센터 사무실";
 export const KAKAO_JS_KEY = "";
 
 // (선택) 카카오톡 채널 1:1 채팅 링크. 예: "https://pf.kakao.com/_xxxxxx/chat"
-export const KAKAO_CHANNEL_URL = "";
+export const KAKAO_CHANNEL_URL = "https://pf.kakao.com/_ylVxds/chat";
 
 export const CENTER_NAME = "신구대학교 창의융합혁신센터";
 export const SPACE_NAME = "신구대학교 메이커스페이스";
