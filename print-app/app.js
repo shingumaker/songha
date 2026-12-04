@@ -14,6 +14,7 @@ function route() {
   if (page === "staff") {
     if (!isStaff()) return O.login();
     if (a === "record" && b) return O.record(b);
+    if (a === "photos" && b) return O.photosPage(b);
     if (a === "printers") return O.printersPage();
     if (a === "board") return O.board();
     if (a === "admin") return O.adminPage();
