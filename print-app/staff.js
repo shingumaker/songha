@@ -2,7 +2,7 @@
 import * as C from "./config.js";
 import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
-  toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos
+  toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -241,12 +241,24 @@ export function record(id) {
 // ---------- 출력 완료 후 사진 추가 ----------
 const PHOTO_ADD_STATUS = ["done", "received", "used", "surveyed"];
 export function photosPage(id) {
-  let r = null, have = [];
+  let r = null, have = [], usage = [];
   const left = () => C.MAX_PHOTOS - have.length;
   const shots = makeShots(left);
   shell(`<div id="pc"><p class="o-muted">불러오는 중…</p></div>`, true);
+  const thumbs = (list) => `<div class="o-thumbs">${list.map((p, i) => `<div class="o-thumb"><img src="${p.data}" alt="사진 ${i + 1}">${isAdmin()
+    ? `<button type="button" data-del="${esc(p.id)}" data-kind="${esc(p.kind)}" aria-label="사진 ${i + 1} 삭제">×</button>` : ""}</div>`).join("")}</div>`;
+  const delPhoto = async (pid, kind) => {
+    if (!isAdmin() || !confirm("이 사진을 삭제할까요? 삭제하면 되돌릴 수 없습니다.")) return;
+    try {
+      await fb.deleteDoc(fb.doc(photosOf(id), pid));
+      const n = (kind === "usage" ? usage : have).filter((p) => p.id !== pid).length;
+      await fb.writeBatch(db).update(fb.doc(col.req, id), { [kind === "usage" ? "usagePhotoCount" : "donePhotoCount"]: n, updatedAt: Date.now() }).commit();
+      toast("사진을 삭제했습니다."); draw();
+    } catch (err) { console.error(err); toast("삭제하지 못했습니다."); }
+  };
   const draw = async () => {
-    have = (await loadPhotos(id).catch(() => [])).filter((p) => p.kind === "done");
+    const all = await loadPhotos(id).catch(() => []);
+    have = all.filter((p) => p.kind === "done"); usage = all.filter((p) => p.kind === "usage");
     const el = document.getElementById("pc"); if (!el) return;
     if (!r) { el.innerHTML = "<p>없는 예약입니다.</p>"; return; }
     if (!PHOTO_ADD_STATUS.includes(r.status)) { el.innerHTML = `<p class="o-muted">출력 완료 후에 사진을 추가할 수 있습니다. <a href="#/staff/record/${esc(id)}">이용기록 입력으로</a></p>`; return; }
@@ -254,11 +266,14 @@ export function photosPage(id) {
       <div class="o-info"><span>예약 <b>${dateLabel(r.date)} ${esc(r.time)}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>출력물 <b>${esc(r.record?.title || "-")}</b></span></div>
       <form class="o-card o-form" id="pf">
         <h2>등록된 사진 <small class="o-muted">${have.length}/${C.MAX_PHOTOS}장</small></h2>
-        ${have.length ? `<div class="o-thumbs">${have.map((p) => `<div class="o-thumb"><img src="${p.data}" alt=""></div>`).join("")}</div>` : `<p class="o-muted">아직 없습니다.</p>`}
+        ${have.length ? thumbs(have) : `<p class="o-muted">아직 없습니다.</p>`}
+        ${isAdmin() && usage.length ? `<h2>학생 활용 사진 <small class="o-muted">얼굴·학생증 등 개인정보가 보이면 삭제하세요</small></h2>${thumbs(usage)}` : ""}
+        ${isAdmin() && all.length ? `<p class="o-muted">관리자: 사진의 × 를 눌러 삭제할 수 있습니다. 삭제한 사진은 되돌릴 수 없습니다.</p>` : ""}
         ${left() > 0 ? `<h2>사진 추가 <small class="o-muted">${left()}장 더 올릴 수 있어요 · 출력물만 나오게</small></h2>${shotsHtml()}
         <div class="o-row o-savebar"><button class="o-btn primary">사진 올리기</button><a class="o-btn" href="#/staff">취소</a></div>`
         : `<p class="o-muted">사진이 ${C.MAX_PHOTOS}장 모두 등록되어 더 올릴 수 없습니다.</p>`}
       </form>`;
+    el.querySelectorAll("[data-del]").forEach((b) => { b.onclick = () => delPhoto(b.dataset.del, b.dataset.kind); });
     if (left() <= 0) return;
     shots.bind();
     document.getElementById("pf").onsubmit = async (e) => {

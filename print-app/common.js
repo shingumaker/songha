@@ -140,5 +140,5 @@ export async function uploadPhotos(id, kind, files) {
 }
 export async function loadPhotos(id) {
   const s = await getDocs(photosOf(id));
-  return s.docs.map((d) => d.data()).sort((a, b) => a.createdAt - b.createdAt);
+  return s.docs.map((d) => ({ ...d.data(), id: d.id })).sort((a, b) => a.createdAt - b.createdAt);
 }
