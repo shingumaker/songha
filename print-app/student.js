@@ -39,7 +39,7 @@ export function home() {
   shell(`
     <div class="bubble">신구대학교 · <b>메이커스페이스</b></div>
     <div class="hero">
-      <div><span class="hero-sub">${esc(C.SPACE_NAME)}</span><span class="pop y">3D프린터</span><span class="pop g">출력 예약하기</span></div>
+      <div><span class="hero-sub">${esc(C.SPACE_NAME)}</span><span class="pop y"><span class="n3">3</span>D프린터</span><span class="pop g">출력 예약하기</span></div>
     </div>
     <dl class="facts">
       <div><dt>운영시간</dt><dd>평일 <b>09:00 – 18:00</b></dd></div>
