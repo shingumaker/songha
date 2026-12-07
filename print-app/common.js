@@ -80,14 +80,16 @@ export function fmtTime(ms) {
   const d = new Date(ms);
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-export function bookableDates() {
+// o: 관리자 설정(printSettings/main) { daysAhead, closedWeekdays, closedDates } — 없으면 config.js 기본값
+export function bookableDates(o = {}) {
+  const ahead = o.daysAhead ?? C.BOOKING_DAYS_AHEAD, wk = o.closedWeekdays ?? C.CLOSED_WEEKDAYS, cd = o.closedDates ?? C.CLOSED_DATES;
   const out = [], t = new Date();
   t.setHours(0, 0, 0, 0);
-  for (let i = 0; i <= C.BOOKING_DAYS_AHEAD; i++) {
+  for (let i = 0; i <= ahead; i++) {
     const d = new Date(t);
     d.setDate(t.getDate() + i);
     const s = ymd(d);
-    if (!C.CLOSED_WEEKDAYS.includes(d.getDay()) && !C.CLOSED_DATES.includes(s)) out.push(s);
+    if (!wk.includes(d.getDay()) && !cd.includes(s)) out.push(s);
   }
   return out;
 }

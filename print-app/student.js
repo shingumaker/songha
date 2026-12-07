@@ -44,7 +44,7 @@ export function home() {
     <dl class="facts">
       <div><dt>운영시간</dt><dd>평일 <b>09:00 – 18:00</b></dd></div>
       <div><dt>보유장비</dt><dd>메이커봇 <b>${C.PRINTERS.length}</b>대</dd></div>
-      <div><dt>예약가능</dt><dd>오늘부터 <b>${C.BOOKING_DAYS_AHEAD}</b>일 이내</dd></div>
+      <div><dt>예약가능</dt><dd>오늘부터 <b id="ahead">${C.BOOKING_DAYS_AHEAD}</b>일 이내</dd></div>
     </dl>
     <div class="s-white">
       <a class="s-btn primary big" href="#/new">＋ 출력 예약하기</a>
@@ -57,6 +57,7 @@ export function home() {
       <div class="s-must"><span>필수</span>출력물 수령 후 <b>활용 사진</b>과 <b>만족도 조사</b>를 꼭 등록해 주세요.</div>
       ${C.KAKAO_CHANNEL_URL ? `<a class="s-btn kakao big" href="${esc(C.KAKAO_CHANNEL_URL)}" target="_blank" rel="noopener">카카오톡 채널로 문의하기</a>` : ""}
     </div>`, false);
+  fb.getDoc(settingsRef).then((s) => { const n = s.exists() && s.data().daysAhead; const el = document.getElementById("ahead"); if (n && el) el.textContent = n; }).catch(() => {});
 }
 
 // ---------- 방문 예약 ----------
@@ -112,7 +113,17 @@ export function booking() {
       unsubs.push(fb.onSnapshot(fb.doc(col.counts, id), (d) => { counts[id] = d.exists() ? d.data().count || 0 : 0; drawTimes(); }, () => {}));
     });
   };
-  fb.getDoc(settingsRef).then((s) => { if (s.exists() && s.data().capacity) cap = s.data().capacity; drawTimes(); }).catch(() => {});
+  fb.getDoc(settingsRef).then((s) => {
+    const st = s.exists() ? s.data() : {};
+    if (st.capacity) cap = st.capacity;
+    const ds = bookableDates(st), box = document.getElementById("dates");
+    if (box) {
+      if (!ds.includes(draft.date)) { draft.date = ds[0]; draft.time = null; watch(); }
+      box.innerHTML = ds.length ? ds.map((d) => `<button type="button" class="dchip ${d === draft.date ? "on" : ""}" data-date="${d}">${dateLabel(d)}</button>`).join("")
+        : `<p class="hint">지금은 예약 가능한 날짜가 없습니다. 센터에 문의해 주세요.</p>`;
+    }
+    drawTimes();
+  }).catch(() => {});
   const q = (id) => document.getElementById(id);
   q("certs").onclick = (e) => { const b = e.target.closest("[data-cert]"); if (!b) return; draft.cert = b.dataset.cert; q("certs").querySelectorAll(".pill").forEach((p) => p.classList.toggle("on", p === b)); };
   q("dates").onclick = (e) => { const b = e.target.closest("[data-date]"); if (!b) return; draft.date = b.dataset.date; draft.time = null; q("dates").querySelectorAll(".dchip").forEach((p) => p.classList.toggle("on", p === b)); watch(); drawTimes(); };

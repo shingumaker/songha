@@ -351,13 +351,38 @@ export function adminPage() {
     <section class="o-card"><h2>실적 통계</h2><div id="st"></div></section>
     <section class="o-card"><h2>운영 설정</h2><div class="o-row"><label>시간당 예약 가능 파일 수 <input type="number" id="cap" min="1" max="23" style="width:80px"></label><button class="o-btn" id="capSave">저장</button></div>
       <label class="o-check"><input type="checkbox" id="shared" ${isSharedDevice() ? "checked" : ""}>이 기기를 공용 PC로 사용</label></section>
+    <section class="o-card"><h2>예약 가능 일정</h2>
+      <div class="o-row"><label>오늘부터 <input type="number" id="ahead" min="1" max="60" style="width:80px"> 일 이내 예약 가능</label></div>
+      <div class="o-row" id="wk"><span class="o-muted">휴무 요일</span>${["일", "월", "화", "수", "목", "금", "토"].map((d, i) => `<label class="o-check"><input type="checkbox" value="${i}">${d}</label>`).join("")}</div>
+      <div class="o-row"><span class="o-muted">휴무일(공휴일·행사·점검)</span><input type="date" id="cdIn"><button type="button" class="o-btn small" id="cdAdd">추가</button></div>
+      <div class="o-row" id="cdList"></div>
+      <div class="o-row"><button type="button" class="o-btn primary" id="schSave">일정 저장</button><span class="o-muted">저장하면 학생 예약 화면에 바로 반영됩니다. 이미 받은 예약은 바뀌지 않습니다.</span></div></section>
     <section class="o-card"><h2>운영자 관리</h2><div id="sl"></div>
       <form id="sf" class="o-row"><input name="email" type="email" required placeholder="구글 이메일"><input name="name" required placeholder="이름"><select name="role"><option value="manager">매니저(근로학생)</option><option value="admin">관리자</option></select><button class="o-btn primary">추가</button></form></section>
     <section class="o-card"><h2>학생 비밀번호 초기화</h2><form id="pf" class="o-row"><input name="sn" required placeholder="학번"><button class="o-btn">초기화</button></form></section>`);
   const q = (id) => document.getElementById(id);
   const range = () => all.filter((r) => (!q("d1").value || r.date >= q("d1").value) && (!q("d2").value || r.date <= q("d2").value));
-  fb.getDoc(settingsRef).then((s) => { q("cap").value = (s.exists() && s.data().capacity) || C.DEFAULT_CAPACITY_PER_HOUR; });
-  q("capSave").onclick = async () => { try { await fb.setDoc(settingsRef, { capacity: Number(q("cap").value) }); toast("저장했습니다."); } catch { toast("저장하지 못했습니다."); } };
+  let closed = [];
+  const drawClosed = () => { q("cdList").innerHTML = closed.length ? closed.map((d) => `<button type="button" class="o-chip" data-cd="${d}">${dateLabel(d)} ×</button>`).join("") : `<span class="o-muted">지정된 휴무일 없음</span>`; };
+  fb.getDoc(settingsRef).then((s) => {
+    const st = s.exists() ? s.data() : {};
+    q("cap").value = st.capacity || C.DEFAULT_CAPACITY_PER_HOUR;
+    q("ahead").value = st.daysAhead || C.BOOKING_DAYS_AHEAD;
+    const wk = st.closedWeekdays || C.CLOSED_WEEKDAYS;
+    q("wk").querySelectorAll("input").forEach((c) => { c.checked = wk.includes(Number(c.value)); });
+    closed = (st.closedDates || C.CLOSED_DATES).filter((d) => d >= today()).sort(); drawClosed();
+  });
+  q("cdAdd").onclick = () => { const v = q("cdIn").value; if (!v) return toast("날짜를 고르세요."); if (!closed.includes(v)) closed = [...closed, v].sort(); q("cdIn").value = ""; drawClosed(); };
+  q("cdList").onclick = (e) => { const b = e.target.closest("[data-cd]"); if (b) { closed = closed.filter((d) => d !== b.dataset.cd); drawClosed(); } };
+  const cap = () => Math.min(23, Math.max(1, Math.round(Number(q("cap").value)) || C.DEFAULT_CAPACITY_PER_HOUR));
+  q("schSave").onclick = async () => {
+    const ahead = Math.round(Number(q("ahead").value));
+    if (!(ahead >= 1 && ahead <= 60)) return toast("예약 가능 기간은 1~60일로 입력하세요.");
+    const closedWeekdays = [...q("wk").querySelectorAll("input:checked")].map((c) => Number(c.value));
+    try { await fb.setDoc(settingsRef, { capacity: cap(), daysAhead: ahead, closedWeekdays, closedDates: closed }, { merge: true }); toast("예약 일정을 저장했습니다."); }
+    catch { toast("저장하지 못했습니다."); }
+  };
+  q("capSave").onclick = async () => { try { await fb.setDoc(settingsRef, { capacity: cap() }, { merge: true }); toast("저장했습니다."); } catch { toast("저장하지 못했습니다."); } };
   q("shared").onchange = (e) => { lsSet("print-shared-device", e.target.checked); toast(e.target.checked ? "공용 PC로 설정했습니다." : "해제했습니다."); };
   q("xl").onclick = async () => (await import("./export.js")).exportXlsx(range());
   q("hw").onclick = async () => (await import("./export.js")).exportReport(range(), "hwpx", loadPhotos);
