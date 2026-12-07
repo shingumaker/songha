@@ -226,3 +226,12 @@ fieldset { margin: 0; padding: 0; border: 0; }
   .o-table td.o-actions { justify-content: stretch; }
   .o-table td.o-actions > * { flex: 1; }
 }
+
+/* 학생: 활용 사진 촬영·선택 (포스터 톤) */
+.s-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.s-shot { display: flex !important; align-items: center; justify-content: center; min-height: 56px; border: 2px solid #1F1F1F; border-radius: 12px; background: #FFE7A6; box-shadow: 3px 3px 0 #1F1F1F; font-weight: 700; cursor: pointer; }
+.s-shot:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #1F1F1F; }
+.s-thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0; }
+.s-thumb { position: relative; width: 84px; height: 84px; }
+.s-thumb img { width: 100%; height: 100%; object-fit: cover; border: 2px solid #1F1F1F; border-radius: 10px; }
+.s-thumb button { position: absolute; top: -8px; right: -8px; width: 28px; height: 28px; border-radius: 50%; border: 2px solid #1F1F1F; background: #FF7A1A; color: #fff; font-weight: 900; line-height: 1; cursor: pointer; }

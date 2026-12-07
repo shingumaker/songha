@@ -234,7 +234,11 @@ async function detail(r) {
   if (r.status === "done") act = `<button class="s-btn yellow big" data-a="receive">출력물 받았어요 (수령 확인)</button>`;
   if (r.status === "received") act = `<form class="s-card dash" id="uf"><h2>5단계 · 활용 사진 등록</h2>
     <p class="warn"><b>출력물만</b> 나오게 찍어 주세요. 얼굴, 학생증, 다른 사람이 찍히지 않게 해 주세요.</p>
-    <input type="file" accept="image/*" multiple required name="files">
+    <div class="s-shots">
+      <label class="s-shot"><input type="file" id="ucam" accept="image/*" capture="environment" hidden>📷 카메라로 촬영</label>
+      <label class="s-shot"><input type="file" id="ualb" accept="image/*" multiple hidden>🖼 앨범에서 선택</label>
+    </div>
+    <div class="s-thumbs" id="uthumbs"></div>
     <label>어떻게 활용했나요? *<textarea name="note" rows="3" required maxlength="500"></textarea></label>
     <label class="check"><input type="checkbox" required><span>사진에 개인정보가 없음을 확인했습니다.</span></label>
     <button class="s-btn primary big">등록</button></form>`;
@@ -294,9 +298,28 @@ function bindDetail(r) {
     };
   });
   const uf = document.getElementById("uf");
+  let shots = [];
+  const drawShots = () => {
+    const el = document.getElementById("uthumbs"); if (!el) return;
+    el.querySelectorAll("img").forEach((i) => URL.revokeObjectURL(i.src));
+    el.innerHTML = shots.map((f, i) => `<div class="s-thumb"><img src="${URL.createObjectURL(f)}" alt="사진 ${i + 1}"><button type="button" data-rm="${i}" aria-label="사진 ${i + 1} 빼기">×</button></div>`).join("")
+      + `<span class="hint">${shots.length}/${C.MAX_PHOTOS}장</span>`;
+  };
+  const addShots = (input) => {
+    const a = [...input.files].filter((f) => f.type.startsWith("image/")); input.value = "";
+    if (shots.length + a.length > C.MAX_PHOTOS) toast(`사진은 ${C.MAX_PHOTOS}장까지입니다.`);
+    shots = [...shots, ...a].slice(0, C.MAX_PHOTOS); drawShots();
+  };
+  if (uf) {
+    document.getElementById("ucam").onchange = (e) => addShots(e.target);
+    document.getElementById("ualb").onchange = (e) => addShots(e.target);
+    document.getElementById("uthumbs").onclick = (e) => { const b = e.target.closest("[data-rm]"); if (b) { shots.splice(Number(b.dataset.rm), 1); drawShots(); } };
+    drawShots();
+  }
   if (uf) uf.onsubmit = async (e) => {
     e.preventDefault();
-    const files = [...uf.files.files].slice(0, C.MAX_PHOTOS), btn = uf.querySelector("button:last-child");
+    if (!shots.length) return toast("활용 사진을 1장 이상 올려 주세요.");
+    const files = shots.slice(0, C.MAX_PHOTOS), btn = uf.querySelector("button:last-child");
     btn.disabled = true; btn.textContent = "업로드 중…";
     try {
       await uploadPhotos(r.id, "usage", files);
