@@ -2,21 +2,22 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot,
-  writeBatch, runTransaction, deleteDoc, arrayUnion, arrayRemove
+  writeBatch, runTransaction, deleteDoc, arrayUnion, arrayRemove, deleteField
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
   getAuth, onAuthStateChanged, signInAnonymously, signInWithPopup, GoogleAuthProvider, signOut
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import * as C from "./config.js";
 
-export const fb = { collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot, writeBatch, runTransaction, deleteDoc, arrayUnion, arrayRemove, signInWithPopup, GoogleAuthProvider, signOut };
+export const fb = { collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot, writeBatch, runTransaction, deleteDoc, arrayUnion, arrayRemove, deleteField, signInWithPopup, GoogleAuthProvider, signOut };
 const app = initializeApp(C.firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 export const col = {
   req: collection(db, "printRequests"), counts: collection(db, "printCounts"), students: collection(db, "printStudents"),
   grants: collection(db, "printGrants"), staff: collection(db, "printStaff"), printers: collection(db, "printPrinters"),
-  qna: collection(db, "printQna"), memos: collection(db, "printMemos")
+  qna: collection(db, "printQna"), memos: collection(db, "printMemos"),
+  notes: collection(db, "printNotes") // 예약별 비고 (운영자 전용, 학생은 읽을 수 없음)
 };
 export const qnaPrivRef = (id) => doc(db, "printQna", id, "priv", "info");
 export const qnaStlOf = (id) => collection(db, "printQna", id, "stl");

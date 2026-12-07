@@ -166,6 +166,15 @@ service cloud.firestore {
         && request.resource.data.status in ['ok', 'busy', 'admin', 'check', 'broken'];
     }
 
+    // 예약별 비고 (운영자 전용 — 학생은 읽을 수 없음)
+    match /printNotes/{rid} {
+      allow read: if isStaff();
+      allow write: if isStaff()
+        && request.resource.data.keys().hasOnly(['text', 'by', 'at'])
+        && request.resource.data.text is string && request.resource.data.text.size() <= 200;
+      allow delete: if isStaff();
+    }
+
     // 운영자 메모 + 댓글 (운영자끼리만)
     match /printMemos/{mid} {
       allow read: if isStaff();

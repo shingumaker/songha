@@ -96,7 +96,8 @@ function watchPrinters(cb) {
 
 // ---------- 콘솔 ----------
 export function console_() {
-  let all = [], printers = [];
+  let all = [], printers = [], notes = {};
+  const noteOf = (r) => notes[r.id] ?? r.staffNote ?? "";
   shell(`<div class="o-head"><h1>콘솔 <small>${dateLabel(today())}</small></h1><span id="pr" class="o-muted"></span></div>
     <div class="o-kpis" id="k"></div>
     <section class="o-card o-form" id="memoBox"><h2>${dateLabel(today())} 출력 주의사항 <small class="o-muted">운영자끼리만 보입니다 · 댓글 가능 · 개인정보 금지</small></h2>
@@ -117,7 +118,7 @@ export function console_() {
     // 비고 입력 중에는 표를 다시 그리지 않음 (입력 내용 보존)
     if (!document.activeElement?.dataset?.note) document.getElementById("t").innerHTML = td.length ? `<table class="o-table"><thead><tr><th>시간</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>상태</th><th>비고</th><th></th></tr></thead><tbody>
       ${td.map((r) => `<tr><td>${esc(r.time)}</td><td>${esc(r.studentNo)}</td><td>${esc(r.name)}</td><td>${esc(r.cert)}</td><td>${r.files}</td><td>${badge(r.status)}</td>
-      <td><input class="o-note" data-note="${esc(r.id)}" value="${esc(r.staffNote || "")}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고"></td>
+      <td><input class="o-note" data-note="${esc(r.id)}" value="${esc(noteOf(r))}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고"></td>
       <td class="o-actions">${r.status === "booked" ? `<button class="o-btn small primary" data-onsite="${r.id}">방문·요청서 작성</button><button class="o-btn small" data-noshow="${r.id}">노쇼</button>` : ""}
       ${["onsite", "printing"].includes(r.status) ? `<a class="o-btn small primary" href="#/staff/record/${esc(r.id)}">이용기록 입력</a>` : ""}
       ${r.status === "done" ? `<button class="o-btn small" data-recv="${r.id}">수령 처리</button>` : ""}
@@ -130,8 +131,12 @@ export function console_() {
   $app().onchange = async (e) => {
     const n = e.target.closest("[data-note]"); if (!n) return;
     const r = all.find((x) => x.id === n.dataset.note), v = n.value.trim();
-    if (!r || v === (r.staffNote || "")) return;
-    try { await fb.writeBatch(db).update(fb.doc(col.req, r.id), { staffNote: v, updatedAt: Date.now() }).commit(); n.classList.add("saved"); setTimeout(() => n.classList.remove("saved"), 1200); toast("비고를 저장했습니다."); }
+    if (!r || v === noteOf(r)) return;
+    try {
+      const b = fb.writeBatch(db);
+      b.set(fb.doc(col.notes, r.id), { text: v, by: actor(), at: Date.now() });
+      if ("staffNote" in r) b.update(fb.doc(col.req, r.id), { staffNote: fb.deleteField() }); // 예전 위치(학생도 읽을 수 있던 곳)에서 옮김
+      await b.commit(); n.classList.add("saved"); setTimeout(() => n.classList.remove("saved"), 1200); toast("비고를 저장했습니다."); }
     catch { toast("비고를 저장하지 못했습니다."); }
   };
   $app().onkeydown = (e) => { if (e.key === "Enter" && e.target.dataset?.note) e.target.blur(); };
@@ -149,13 +154,14 @@ export function console_() {
       if (t.dataset.recv) await fb.writeBatch(db).update(ref, { status: "received", receivedAt: Date.now(), updatedAt: Date.now(), history: hist("received", "대리 수령 확인") }).commit();
     } catch (err) { console.error(err); toast("처리하지 못했습니다."); }
   };
+  unsubs.push(fb.onSnapshot(col.notes, (q) => { notes = Object.fromEntries(q.docs.map((d) => [d.id, d.data().text || ""])); draw(); }, () => {}));
   watchAll((x) => { all = x; draw(); });
   watchPrinters((p) => { printers = p; draw(); });
 }
 
 // ---------- 이용기록 입력 (장비 선택 → 자동 출력 중) ----------
 export function record(id) {
-  let r = null, printers = [], picked = [], renderedStatus = null, opNow = "";
+  let r = null, printers = [], picked = [], renderedStatus = null, opNow = "", noteText = "";
   const shots = makeShots(() => C.MAX_PHOTOS);
   shell(`<div id="rc"><p class="o-muted">불러오는 중…</p></div>`, true);
   const draw = () => {
@@ -172,7 +178,7 @@ export function record(id) {
     }
     renderedStatus = r.status;
     document.getElementById("rc").innerHTML = `<div class="o-head"><h1>이용기록 입력</h1>${badge(r.status)}</div>
-    <div class="o-info"><span>예약 <b>${dateLabel(r.date)} ${esc(r.time)}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b></span><span>파일 <b>${r.files}개</b></span>${rec.operator ? `<span>출력 담당 <b>${esc(rec.operator)}</b></span>` : ""}${r.staffNote ? `<span>비고 <b>${esc(r.staffNote)}</b></span>` : ""}</div>
+    <div class="o-info"><span>예약 <b>${dateLabel(r.date)} ${esc(r.time)}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b></span><span>파일 <b>${r.files}개</b></span>${rec.operator ? `<span>출력 담당 <b>${esc(rec.operator)}</b></span>` : ""}${noteText || r.staffNote ? `<span>비고 <b>${esc(noteText || r.staffNote)}</b></span>` : ""}</div>
     <form class="o-card o-form" id="rf">
       <h2>요청서 내용</h2>
       <div class="o-grid">
@@ -252,6 +258,7 @@ export function record(id) {
     };
   };
   unsubs.push(fb.onSnapshot(fb.doc(col.req, id), (s) => { r = s.exists() ? s.data() : null; if (!r) document.getElementById("rc").innerHTML = "<p>없는 예약입니다.</p>"; draw(); }));
+  fb.getDoc(fb.doc(col.notes, id)).then((d) => { if (d.exists() && d.data().text) { noteText = d.data().text; renderedStatus = null; draw(); } }).catch(() => {});
   watchPrinters((p) => { printers = p; draw(); });
 }
 
