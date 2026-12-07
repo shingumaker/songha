@@ -40,6 +40,17 @@ service cloud.firestore {
     function grantPath(sn) { return /databases/$(database)/documents/printGrants/$(request.auth.uid + '_' + sn); }
     function capacity() { return get(/databases/$(database)/documents/printSettings/main).data.capacity; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // 관리 화면 설정값 (없으면 기본값)
+    function settingsDoc() { return get(/databases/$(database)/documents/printSettings/main).data; }
+    function maxFilesPerDay() { return settingsDoc().get('maxFiles', 5); }
+    function cancelMinutes() { return settingsDoc().get('cancelMinutes', 10); }
+    function dayPath(sn, date) { return /databases/$(database)/documents/printDayCounts/$(sn + '_' + date); }
+    // 예약 시각(한국 시간 날짜·시각 문자열) → timestamp
+    function slotTime(d) {
+      let dp = d.date.split('-');
+      let tp = d.time.split(':');
+      return timestamp.date(int(dp[0]), int(dp[1]), int(dp[2])) - duration.value(540, 'm') + duration.value(int(tp[0]) * 60 + int(tp[1]), 'm');
+    }
     // 이 학번의 주인: 같은 기기(ownerUid) 또는 학번+비밀번호로 열람권을 얻은 기기
     function ownsStudent(sn) { return signedIn() && exists(grantPath(sn)); }
     function ownsReq(data) { return signedIn() && (data.ownerUid == request.auth.uid || ownsStudent(data.studentNo)); }
@@ -117,6 +128,37 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // 학번·날짜별 예약 파일 수 합계 (1인 하루 최대). 문서 ID = 학번_날짜
+    match /printDayCounts/{dcId} {
+      allow read: if isStaff() || ownsStudent(dcId.split('_')[0]);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['count', 'lastReq'])
+        && !exists(reqPath(request.resource.data.lastReq))
+        && getAfter(reqPath(request.resource.data.lastReq)).data.ownerUid == request.auth.uid
+        && getAfter(reqPath(request.resource.data.lastReq)).data.studentNo + '_' + getAfter(reqPath(request.resource.data.lastReq)).data.date == dcId
+        && request.resource.data.count == getAfter(reqPath(request.resource.data.lastReq)).data.files
+        && request.resource.data.count <= maxFilesPerDay();
+      allow update: if (isStaff() && request.resource.data.count is int && request.resource.data.count >= 0)
+        || (signedIn()
+          && request.resource.data.keys().hasOnly(['count', 'lastReq'])
+          && (
+            // 새 예약: 파일 수만큼 증가, 하루 최대 이하
+            (!exists(reqPath(request.resource.data.lastReq))
+              && getAfter(reqPath(request.resource.data.lastReq)).data.ownerUid == request.auth.uid
+              && getAfter(reqPath(request.resource.data.lastReq)).data.studentNo + '_' + getAfter(reqPath(request.resource.data.lastReq)).data.date == dcId
+              && request.resource.data.count == resource.data.count + getAfter(reqPath(request.resource.data.lastReq)).data.files
+              && request.resource.data.count <= maxFilesPerDay())
+            // 예약 취소: 파일 수만큼 감소
+            || (exists(reqPath(request.resource.data.lastReq))
+              && ownsReq(get(reqPath(request.resource.data.lastReq)).data)
+              && get(reqPath(request.resource.data.lastReq)).data.status == 'booked'
+              && getAfter(reqPath(request.resource.data.lastReq)).data.status == 'canceled'
+              && get(reqPath(request.resource.data.lastReq)).data.studentNo + '_' + get(reqPath(request.resource.data.lastReq)).data.date == dcId
+              && request.resource.data.count == resource.data.count - get(reqPath(request.resource.data.lastReq)).data.files)
+          ));
+      allow delete: if false;
+    }
+
     // 예약·이용기록 원본 (비공개: 본인과 운영자만)
     match /printRequests/{id} {
       allow read: if isStaff() || ownsReq(resource.data);
@@ -131,13 +173,17 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/printCounts/$(request.resource.data.slotId))
         && getAfter(/databases/$(database)/documents/printCounts/$(request.resource.data.slotId)).data.lastReq == id
         && existsAfter(grantPath(request.resource.data.studentNo))
+        // 1인 하루 최대 파일 수: 같은 저장에서 학번·날짜별 합계(printDayCounts)를 함께 올려야 함
+        && existsAfter(dayPath(request.resource.data.studentNo, request.resource.data.date))
+        && getAfter(dayPath(request.resource.data.studentNo, request.resource.data.date)).data.lastReq == id
         && !('pin' in request.resource.data) && !('phone' in request.resource.data);
       allow update: if
         (isAdmin() && !changed().hasAny(['ownerUid', 'id', 'createdAt', 'studentNo']))
         || (isStaff() && !changed().hasAny(['ownerUid', 'id', 'createdAt', 'studentNo', 'name', 'cert', 'date', 'time', 'slotId', 'files']))
         || (ownsReq(resource.data) && (
           (resource.data.status == 'booked' && request.resource.data.status == 'canceled'
-            && changed().hasOnly(['status', 'history', 'updatedAt']))
+            && changed().hasOnly(['status', 'history', 'updatedAt'])
+            && request.time < slotTime(resource.data) + duration.value(cancelMinutes(), 'm'))
           || (resource.data.status == 'done' && request.resource.data.status == 'received'
             && changed().hasOnly(['status', 'history', 'updatedAt', 'receivedAt']))
           || (resource.data.status == 'received' && request.resource.data.status == 'used'

@@ -183,6 +183,8 @@ async function submitBooking(e) {
       const mine = await fb.getDocs(fb.query(col.req, fb.where("studentNo", "==", sn)));
       dayUsed = mine.docs.map((d) => d.data()).filter((r) => r.date === draft.date && !["canceled", "noshow"].includes(r.status)).reduce((a, r) => a + (r.files || 0), 0);
     }
+    const dRef = fb.doc(col.days, `${sn}_${draft.date}`);
+    if (!first) { const dc = await fb.getDoc(dRef).catch(() => null); if (dc && dc.exists()) dayUsed = Math.max(dayUsed, dc.data().count || 0); }
     if (dayUsed + draft.files > site.maxFiles) { const left = Math.max(0, site.maxFiles - dayUsed); throw Object.assign(new Error("DAYMAX"), { left, dayUsed }); }
     const id = newId(), now = Date.now(), slotId = `${draft.date}_${draft.time}`;
     await fb.runTransaction(db, async (tx) => {
@@ -191,12 +193,15 @@ async function submitBooking(e) {
       const cap = (sSnap.exists() && sSnap.data().capacity) || C.DEFAULT_CAPACITY_PER_HOUR;
       const cur = cSnap.exists() ? cSnap.data().count || 0 : 0;
       if (cur + draft.files > cap) throw new Error("FULL");
+      const dSnap = first ? null : await tx.get(dRef), dCur = dSnap && dSnap.exists() ? dSnap.data().count || 0 : 0;
+      if (dCur + draft.files > site.maxFiles) throw Object.assign(new Error("DAYMAX"), { left: Math.max(0, site.maxFiles - dCur), dayUsed: dCur });
       tx.set(fb.doc(col.req, id), {
         id, ownerUid: me.uid, status: "booked", studentNo: sn, name: v("name"), cert: draft.cert,
         date: draft.date, time: draft.time, slotId, files: draft.files, createdAt: now, updatedAt: now,
         history: [{ status: "booked", at: now, by: "student" }], consentAt: now
       });
       tx.set(cRef, { count: cur + draft.files, lastReq: id });
+      tx.set(dRef, { count: dCur + draft.files, lastReq: id });
       if (first) {
         tx.set(fb.doc(col.students, sn), { keyHash: key, reqId: id, createdAt: now });
         tx.set(fb.doc(col.grants, `${me.uid}_${sn}`), { uid: me.uid, studentNo: sn, key, createdAt: now });
@@ -341,8 +346,11 @@ function bindDetail(r) {
           if (!confirm("예약을 취소할까요?")) return;
           await fb.runTransaction(db, async (tx) => {
             const cRef = fb.doc(col.counts, r.slotId), c = await tx.get(cRef);
+            const dRef = fb.doc(col.days, `${r.studentNo}_${r.date}`), dc = await tx.get(dRef);
             tx.update(ref, { status: "canceled", updatedAt: Date.now(), history: hist("canceled") });
             tx.set(cRef, { count: Math.max(0, (c.data()?.count || 0) - r.files), lastReq: r.id });
+            // 하루 합계가 있으면 함께 줄임 (이 기능 이전 예약은 합계 문서가 없을 수 있음)
+            if (dc.exists() && (dc.data().count || 0) >= r.files) tx.set(dRef, { count: dc.data().count - r.files, lastReq: r.id });
           });
         }
       } catch (e) { console.error(e); toast("처리하지 못했습니다."); }

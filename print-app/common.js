@@ -17,7 +17,7 @@ export const col = {
   req: collection(db, "printRequests"), counts: collection(db, "printCounts"), students: collection(db, "printStudents"),
   grants: collection(db, "printGrants"), staff: collection(db, "printStaff"), printers: collection(db, "printPrinters"),
   qna: collection(db, "printQna"), memos: collection(db, "printMemos"),
-  notes: collection(db, "printNotes") // 예약별 비고 (운영자 전용, 학생은 읽을 수 없음)
+  notes: collection(db, "printNotes"), days: collection(db, "printDayCounts") // 예약별 비고 (운영자 전용, 학생은 읽을 수 없음)
 };
 export const qnaPrivRef = (id) => doc(db, "printQna", id, "priv", "info");
 export const qnaStlOf = (id) => collection(db, "printQna", id, "stl");
