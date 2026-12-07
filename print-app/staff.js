@@ -2,7 +2,7 @@
 import * as C from "./config.js";
 import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
-  toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY
+  toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -321,10 +321,15 @@ export function surveyPage() {
     const sv = rows(), n = sv.length, avg = n ? (sv.reduce((a, r) => a + r.survey.rating, 0) / n).toFixed(2) : "-";
     q("sk").innerHTML = [["응답 수", n], ["평균 별점", avg], ...[5, 4, 3, 2, 1].map((k) => [`★${k}`, sv.filter((r) => r.survey.rating === k).length])]
       .map(([l, v]) => `<div class="o-kpi"><b>${v}</b><span>${l}</span></div>`).join("");
-    q("sc").innerHTML = qs.filter((qq) => qq.type === "choice").map((qq) => {
-      const c = {}; sv.forEach((r) => { const v = ans(r, qq); if (v) c[v] = (c[v] || 0) + 1; });
-      const tot = Object.values(c).reduce((a, b) => a + b, 0) || 1;
-      return `<section class="o-card"><h2>${esc(qq.label)}</h2>${(qq.options || []).map((o) => `<div class="o-bar"><span>${esc(o)}</span><i style="width:${Math.round(((c[o] || 0) / tot) * 100)}%"></i><b>${c[o] || 0}명 (${Math.round(((c[o] || 0) / tot) * 100)}%)</b></div>`).join("")}</section>`;
+    const bar = (o, k, tot) => `<div class="o-bar"><span>${esc(o)}</span><i style="width:${Math.round((k / (tot || 1)) * 100)}%"></i><b>${k}명 (${Math.round((k / (tot || 1)) * 100)}%)</b></div>`;
+    q("sc").innerHTML = qs.filter((qq) => qq.type !== "text").map((qq) => {
+      const vals = sv.map((r) => String(ans(r, qq) || "")).filter(Boolean);
+      if (qq.type === "scale") {
+        const nums = vals.map(Number).filter((x) => x >= 1 && x <= 5), a = nums.length ? (nums.reduce((x, y) => x + y, 0) / nums.length).toFixed(2) : "-";
+        return `<section class="o-card"><h2>${esc(qq.label)} <small class="o-muted">점수형 · 평균 ${a}점 · ${nums.length}명</small></h2>${SCALE.slice().reverse().map((k) => bar(k + "점", nums.filter((x) => x === k).length, nums.length)).join("")}</section>`;
+      }
+      const picks = qq.type === "multi" ? vals.flatMap((v) => v.split(", ")) : vals;
+      return `<section class="o-card"><h2>${esc(qq.label)} <small class="o-muted">${SURVEY_TYPES[qq.type] || ""} · ${vals.length}명 응답</small></h2>${(qq.options || []).map((o) => bar(o, picks.filter((x) => x === o).length, vals.length)).join("")}</section>`;
     }).join("");
     q("sl2").innerHTML = n ? `<table class="o-table"><thead><tr><th>응답일</th><th>이름</th><th>출력물</th><th>별점</th>${qs.map((qq) => `<th>${esc(qq.label)}</th>`).join("")}<th></th></tr></thead><tbody>
       ${sv.map((r) => `<tr><td>${r.survey.at ? fmtTime(r.survey.at) : esc(r.date)}</td><td>${esc(r.name)}</td><td>${esc(r.record?.title || "")}</td><td>★${r.survey.rating}</td>${qs.map((qq) => `<td>${esc(ans(r, qq))}</td>`).join("")}
@@ -333,8 +338,8 @@ export function surveyPage() {
   const drawQe = () => {
     if (!q("qe")) return;
     q("qe").innerHTML = qs.map((qq, i) => `<div class="o-qrow" data-i="${i}"><input data-k="label" value="${esc(qq.label)}" placeholder="질문">
-      <select data-k="type"><option value="choice" ${qq.type === "choice" ? "selected" : ""}>선택형</option><option value="text" ${qq.type === "text" ? "selected" : ""}>서술형</option></select>
-      <input data-k="options" value="${esc((qq.options || []).join(", "))}" placeholder="보기 (쉼표로 구분)" ${qq.type === "choice" ? "" : "hidden"}>
+      <select data-k="type">${Object.entries(SURVEY_TYPES).map(([v, l]) => `<option value="${v}" ${qq.type === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <input data-k="options" value="${esc((qq.options || []).join(", "))}" placeholder="${qq.type === "scale" ? "1점 · 5점 설명 (예: 매우 불만족, 매우 만족)" : "보기 (쉼표로 구분)"}" ${qq.type === "text" ? "hidden" : ""}>
       <label class="o-check"><input type="checkbox" data-k="required" ${qq.required ? "checked" : ""}>필수</label><button type="button" class="o-btn small ghost" data-del="${i}">삭제</button></div>`).join("");
   };
   const readQe = () => [...document.querySelectorAll(".o-qrow")].map((el, i) => {
@@ -354,7 +359,12 @@ export function surveyPage() {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sv.map((r) => ({ 응답일: r.survey.at ? fmtTime(r.survey.at) : "", 예약일: r.date, 학번: r.studentNo, 이름: r.name,
       출력물: r.record?.title || "", 별점: r.survey.rating, ...Object.fromEntries(qs.map((qq) => [qq.label, ans(r, qq)])), 활용내용: r.usageNote || "" }))), "응답");
     const sum = [{ 항목: "응답 수", 값: sv.length }, { 항목: "평균 별점", 값: sv.length ? +(sv.reduce((a, r) => a + r.survey.rating, 0) / sv.length).toFixed(2) : "" }];
-    qs.filter((qq) => qq.type === "choice").forEach((qq) => (qq.options || []).forEach((o) => sum.push({ 항목: `${qq.label} - ${o}`, 값: sv.filter((r) => ans(r, qq) === o).length })));
+    qs.forEach((qq) => {
+      const vals = sv.map((r) => String(ans(r, qq) || "")).filter(Boolean);
+      if (qq.type === "scale") { const nums = vals.map(Number).filter((x) => x >= 1 && x <= 5); sum.push({ 항목: `${qq.label} - 평균 점수`, 값: nums.length ? +(nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2) : "" }); SCALE.forEach((k) => sum.push({ 항목: `${qq.label} - ${k}점`, 값: nums.filter((x) => x === k).length })); }
+      else if (qq.type === "multi") (qq.options || []).forEach((o) => sum.push({ 항목: `${qq.label} - ${o}`, 값: vals.filter((v) => v.split(", ").includes(o)).length }));
+      else if (qq.type === "choice") (qq.options || []).forEach((o) => sum.push({ 항목: `${qq.label} - ${o}`, 값: vals.filter((v) => v === o).length }));
+    });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sum), "요약");
     XLSX.writeFile(wb, `만족도조사_${d1 || "전체"}_${d2 || today()}.xlsx`);
   };
@@ -363,7 +373,7 @@ export function surveyPage() {
     q("qreset").onclick = () => { qs = DEFAULT_SURVEY.map((x) => ({ ...x })); drawQe(); };
     q("qsave").onclick = async () => {
       const nq = readQe();
-      if (nq.some((x) => !x.label || (x.type === "choice" && x.options.length < 2))) return toast("질문을 입력하고, 선택형은 보기를 2개 이상 넣어 주세요.");
+      if (nq.some((x) => !x.label || (["choice", "multi"].includes(x.type) && x.options.length < 2))) return toast("질문을 입력하고, 선택형·복수 선택은 보기를 2개 이상 넣어 주세요.");
       try { await fb.setDoc(settingsRef, { ...st, capacity: st.capacity || C.DEFAULT_CAPACITY_PER_HOUR, surveyQuestions: nq }); st.surveyQuestions = nq; qs = nq; toast("문항을 저장했습니다."); draw(); drawQe(); }
       catch { toast("저장하지 못했습니다."); }
     };

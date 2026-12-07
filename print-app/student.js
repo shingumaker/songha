@@ -1,7 +1,7 @@
 // 학생 화면 (포스터 톤): 홈, 방문 예약, 내 현황판(본인 기록만), 다른 기기 조회, 수령·활용 사진·만족도
 import * as C from "./config.js";
 import {
-  db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs,
+  db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout
 } from "./common.js";
 
@@ -360,9 +360,14 @@ function bindDetail(r) {
   const sf = document.getElementById("sf");
   if (sf) {
     let rating = 0, qs = surveyQs();
-    const drawQs = () => { document.getElementById("sq").innerHTML = qs.map((q) => q.type === "choice"
-      ? `<fieldset><legend>${esc(q.label)}${q.required ? " *" : ""}</legend><div class="s-pills">${(q.options || []).map((x) => `<label class="pill"><input type="radio" name="q_${esc(q.id)}" value="${esc(x)}" ${q.required ? "required" : ""}>${esc(x)}</label>`).join("")}</div></fieldset>`
-      : `<label>${esc(q.label)}${q.required ? " *" : ""}<textarea name="q_${esc(q.id)}" rows="2" maxlength="500" ${q.required ? "required" : ""}></textarea></label>`).join(""); };
+    const nm = (q) => "q_" + esc(q.id), lab = (q) => `${esc(q.label)}${q.required ? " *" : ""}`;
+    const drawQs = () => { document.getElementById("sq").innerHTML = qs.map((q) => {
+      if (q.type === "choice" || q.type === "multi") { const t = q.type === "multi" ? "checkbox" : "radio";
+        return `<fieldset data-q="${esc(q.id)}" data-req="${q.required && t === "checkbox" ? 1 : ""}"><legend>${lab(q)}${t === "checkbox" ? ' <small class="hint">여러 개 선택 가능</small>' : ""}</legend><div class="s-pills">${(q.options || []).map((x) => `<label class="pill"><input type="${t}" name="${nm(q)}" value="${esc(x)}" ${q.required && t === "radio" ? "required" : ""}>${esc(x)}</label>`).join("")}</div></fieldset>`; }
+      if (q.type === "scale") return `<fieldset><legend>${lab(q)}</legend><div class="s-pills s-scale">${SCALE.map((k) => `<label class="pill"><input type="radio" name="${nm(q)}" value="${k}" ${q.required ? "required" : ""}>${k}</label>`).join("")}</div>
+        <p class="s-scale-ends"><span>1 ${esc(q.options?.[0] || "매우 불만족")}</span><span>5 ${esc(q.options?.[1] || "매우 만족")}</span></p></fieldset>`;
+      return `<label>${lab(q)}<textarea name="${nm(q)}" rows="2" maxlength="500" ${q.required ? "required" : ""}></textarea></label>`;
+    }).join(""); };
     drawQs();
     fb.getDoc(settingsRef).then((s) => { qs = surveyQs(s.exists() ? s.data() : {}); drawQs(); }).catch(() => {});
     sf.querySelector("#stars").onclick = (e) => {
@@ -374,9 +379,11 @@ function bindDetail(r) {
       e.preventDefault();
       if (!rating) return toast("별점을 선택해 주세요.");
       const f = new FormData(sf);
+      const miss = qs.find((q) => q.type === "multi" && q.required && !f.getAll("q_" + q.id).length);
+      if (miss) return toast(`'${miss.label}'에서 하나 이상 골라 주세요.`);
       try {
         await fb.writeBatch(db).update(fb.doc(col.req, r.id), { status: "surveyed", updatedAt: Date.now(), history: hist("surveyed"),
-          survey: (() => { const answers = {}; qs.forEach((q) => { answers[q.id] = String(f.get("q_" + q.id) || "").trim(); });
+          survey: (() => { const answers = {}; qs.forEach((q) => { answers[q.id] = q.type === "multi" ? f.getAll("q_" + q.id).map(String).join(", ") : String(f.get("q_" + q.id) || "").trim(); });
             return { rating, answers, labels: Object.fromEntries(qs.map((q) => [q.id, q.label])), again: answers.again || "", comment: answers.comment || "", at: Date.now() }; })() }).commit();
         toast("감사합니다!");
       } catch { toast("제출하지 못했습니다."); }

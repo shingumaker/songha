@@ -152,8 +152,13 @@ export async function loadPhotos(id) {
 }
 
 // 만족도 조사 문항 (별점은 고정, 아래 문항은 관리자가 수정: printSettings/main.surveyQuestions)
+// 문항 유형 4종: 선택형(하나) · 복수 선택 · 점수형(1~5) · 서술형
+export const SURVEY_TYPES = { choice: "선택형(하나)", multi: "복수 선택", scale: "점수형(1~5)", text: "서술형" };
+export const SCALE = [1, 2, 3, 4, 5];
 export const DEFAULT_SURVEY = [
   { id: "again", label: "다시 이용하실 건가요?", type: "choice", options: ["네", "보통", "아니요"], required: true },
+  { id: "good", label: "좋았던 점을 모두 골라 주세요", type: "multi", options: ["예약이 편리함", "출력 품질", "근로학생 안내", "시설·장비 환경", "빠른 처리"], required: false },
+  { id: "quality", label: "출력물 품질은 어떠셨나요?", type: "scale", required: true },
   { id: "comment", label: "개선했으면 하는 점", type: "text", required: false }
 ];
 export const surveyQs = (st = {}) => (st.surveyQuestions && st.surveyQuestions.length ? st.surveyQuestions : DEFAULT_SURVEY);

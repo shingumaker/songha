@@ -69,6 +69,8 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .pill { min-height: 44px; border: 2px solid #1F1F1F; border-radius: 999px; background: #fff; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px; }
 .pill.on, .pill:has(input:checked) { background: #FFC83D; }
 .pill input { position: absolute; opacity: 0; }
+.s-pills.s-scale { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.s-scale-ends { display: flex; justify-content: space-between; font-size: 12px; color: #555; margin: 4px 2px 0; }
 .s-dates { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
 .dchip { flex: none; min-height: 48px; padding: 0 12px; border: 2px solid #1F1F1F; border-radius: 12px; background: #fff; font-weight: 700; cursor: pointer; }
 .dchip.on { background: #1F1F1F; color: #FFC83D; }
@@ -89,7 +91,9 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .dots i.f { background: #FF7A1A; border-color: #1F1F1F; }
 .s-consent { background: #F4EFE3; border-radius: 12px; padding: 12px; display: grid; gap: 6px; font-size: 12px; }
 .check { display: flex !important; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; font-size: 13px; }
-.check input { width: 20px; height: 20px; accent-color: #1F9D7F; }
+.check { justify-content: flex-start; }
+.check input { flex: 0 0 20px; width: 20px !important; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: #1F9D7F; }
+.check span { flex: 1; min-width: 0; white-space: normal; word-break: keep-all; }
 .s-sum { background: #1F9D7F; color: #fff; border: 2px solid #1F1F1F; border-radius: 12px; padding: 12px 14px; font-weight: 700; }
 .s-filter { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
 .s-filter span { background: #FFC83D; border: 2px solid #1F1F1F; border-radius: 6px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
@@ -268,3 +272,4 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .o-qrow { display: grid; grid-template-columns: 2fr 110px 2fr auto auto; gap: 8px; align-items: center; margin-bottom: 8px; }
 @media (max-width: 640px) { .o-qrow { grid-template-columns: 1fr 1fr; border: 1px solid #E5E7EB; border-radius: 8px; padding: 8px; } .o-qrow input[data-k="label"], .o-qrow input[data-k="options"] { grid-column: 1 / -1; } .o-bar { grid-template-columns: 70px 1fr 90px; } }
 .o-chip.o-open { background: #1F9D7F; border-color: #1F9D7F; }
+#sq > * { margin-bottom: 12px; }
