@@ -64,6 +64,9 @@ export const CLOSED_WEEKDAYS = [0, 6];
 export const CLOSED_DATES = ["2026-12-25", "2027-01-01"];
 
 export const MATERIALS = ["PLA", "PETG", "TPU(유연)", "레진", "잘 모르겠음(상담 필요)"];
+export const PURPOSES = ["수업 과제", "캡스톤/졸업작품", "공모전·경진대회", "동아리·비교과", "창업·시제품", "개인 학습", "기타"];
+export const HOURS_TEXT = "평일 09:00 – 18:00";
+// 위 기본값 중 일부(파일 수·노쇼 기준·재료·목적·안내 문구)는 관리 화면에서 바꾸며 printSettings/main에 저장됩니다.
 
 // 사진 1장당 최대 장수
 export const MAX_PHOTOS = 3;

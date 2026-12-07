@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
-  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf
+  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -28,7 +28,7 @@ function shell(inner, back = true) {
     </header>
     ${isSharedDevice() ? `<div class="s-note">공용 PC입니다. 다 쓰면 <b>이용 종료</b>를 눌러 주세요.</div>` : ""}
     <main>${inner}</main>
-    <footer class="s-foot"><span><b>장소</b> ${esc(C.LOCATION)}</span><span><b>문의</b> ${esc(C.CONTACT)}</span>${!back && !isSharedDevice() ? `<a class="s-staff" href="#/staff">운영자</a>` : ""}</footer>
+    <footer class="s-foot"><span><b>장소</b> ${esc(site.location)}</span><span><b>문의</b> ${esc(site.contact)}</span>${!back && !isSharedDevice() ? `<a class="s-staff" href="#/staff">운영자</a>` : ""}</footer>
   </div>`;
   const e = document.getElementById("endBtn");
   if (e) e.onclick = () => logout("이용을 종료했습니다.");
@@ -43,7 +43,7 @@ export function home() {
       <div><span class="hero-sub">${esc(C.SPACE_NAME)}</span><span class="pop y"><span class="n3">3</span>D프린터</span><span class="pop g">출력 예약하기</span></div>
     </div>
     <dl class="facts">
-      <div><dt>운영시간</dt><dd>평일 <b>09:00 – 18:00</b></dd></div>
+      <div><dt>운영시간</dt><dd><b>${esc(site.hours)}</b></dd></div>
       <div><dt>보유장비</dt><dd>메이커봇 <b>${C.PRINTERS.length}</b>대</dd></div>
       <div><dt>예약가능</dt><dd>오늘부터 <b id="ahead">${C.BOOKING_DAYS_AHEAD}</b>일 이내</dd></div>
     </dl>
@@ -57,7 +57,7 @@ export function home() {
       ${sec("이용 절차")}
       <ol class="s-flow">${STUDENT_STEPS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>
       <div class="s-must"><span>필수</span><p>출력물 수령 후 <b>활용 사진</b>과 <b>만족도 조사</b>를<br>꼭 등록해 주세요.</p></div>
-      ${C.KAKAO_CHANNEL_URL ? `<a class="s-btn kakao big" href="${esc(C.KAKAO_CHANNEL_URL)}" target="_blank" rel="noopener">카카오톡 채널로 문의하기</a>` : ""}
+      ${site.kakaoUrl ? `<a class="s-btn kakao big" href="${esc(site.kakaoUrl)}" target="_blank" rel="noopener">카카오톡 채널로 문의하기</a>` : ""}
     </div>`, false);
   fb.getDoc(settingsRef).then((s) => { const n = s.exists() && s.data().daysAhead; const el = document.getElementById("ahead"); if (n && el) el.textContent = n; }).catch(() => {});
 }
@@ -97,7 +97,7 @@ export function booking() {
       <h2 class="num"><i>2</i>방문 날짜 · 시간</h2>
       <div class="s-cal" id="dates"></div>
       <p class="s-pick" id="pick"></p>
-      <div class="s-files"><span><b>출력할 파일 수</b><small>1인 최대 ${C.MAX_FILES_PER_BOOKING}개 · 파일 1개 = 1자리</small></span>
+      <div class="s-files"><span><b>출력할 파일 수</b><small>1인 최대 ${site.maxFiles}개 · 파일 1개 = 1자리</small></span>
         <span class="stepper"><button type="button" id="fdec" aria-label="줄이기">−</button><b id="fval">${draft.files}</b><button type="button" id="finc" aria-label="늘리기">+</button></span></div>
       <div class="s-times" id="times"></div>
       <p class="hint">남은 자리가 파일 수보다 적으면 선택할 수 없습니다.</p>
@@ -153,7 +153,7 @@ export function booking() {
   };
   q("times").onclick = (e) => { const b = e.target.closest("[data-time]"); if (!b || b.disabled) return; draft.time = b.dataset.time; drawTimes(); };
   q("fdec").onclick = () => { draft.files = Math.max(1, draft.files - 1); drawTimes(); };
-  q("finc").onclick = () => { draft.files = Math.min(C.MAX_FILES_PER_BOOKING, draft.files + 1); drawTimes(); };
+  q("finc").onclick = () => { draft.files = Math.min(site.maxFiles, draft.files + 1); drawTimes(); };
   q("bf").onsubmit = submitBooking;
   watch(); drawTimes();
 }
@@ -288,7 +288,7 @@ async function detail(r) {
     ${done.length ? `${sec("출력 완료 사진")}<div class="s-photos">${done.map((p) => `<img src="${p.data}" alt="">`).join("")}</div>` : ""}
     ${usage.length ? `${sec("활용 사진")}<div class="s-photos">${usage.map((p) => `<img src="${p.data}" alt="">`).join("")}</div>` : ""}
     <div class="s-act">${act}</div>
-    ${C.KAKAO_CHANNEL_URL ? `<a class="s-btn kakao big" id="askBtn" href="${esc(C.KAKAO_CHANNEL_URL)}" target="_blank" rel="noopener">이 예약으로 카카오톡 문의하기</a>
+    ${site.kakaoUrl ? `<a class="s-btn kakao big" id="askBtn" href="${esc(site.kakaoUrl)}" target="_blank" rel="noopener">이 예약으로 카카오톡 문의하기</a>
     <p class="hint">누르면 학번·이름·파일명·예약일시가 복사됩니다. 채팅창에 <b>붙여넣기</b> 후 질문을 적어 주세요.</p>` : ""}`;
   const ask = document.getElementById("askBtn");
   if (ask) ask.onclick = () => copyText(askText(r));

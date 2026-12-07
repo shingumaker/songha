@@ -61,6 +61,7 @@ export function startAuth(onReady) {
       if (s && s.exists()) { me.role = s.data().role === "admin" ? "admin" : "manager"; me.name = s.data().name || me.email; }
       else { me.role = "unregistered"; me.name = ""; }
     }
+    await getDoc(settingsRef).then((d) => applySite(d.exists() ? d.data() : {})).catch(() => {});
     onReady();
   });
 }
@@ -199,3 +200,21 @@ export function b64ToBlob(b64) { const s = atob(b64), u = new Uint8Array(s.lengt
 // 예약 화면 하단 '당일' 안내 (관리 화면에서 수정: printSettings/main.notice)
 export const DEFAULT_NOTICE = "출력 파일을 STL 파일로 변환하여 USB에 담아 오세요.\n출력 설정 확인 후 출력을 진행합니다.\n출력 오류로 압출기 고장이 잦습니다.";
 export const noticeOf = (st = {}) => (typeof st.notice === "string" && st.notice.trim() ? st.notice : DEFAULT_NOTICE);
+
+// 관리 화면에서 바꾸는 운영 값 (printSettings/main). 없으면 config.js 기본값
+export const MAX_FILES_LIMIT = 5; // 보안 규칙상 1인 최대 5개
+export const site = {
+  maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, materials: [...C.MATERIALS], purposes: [...C.PURPOSES],
+  location: C.LOCATION, contact: C.CONTACT, hours: C.HOURS_TEXT, kakaoUrl: C.KAKAO_CHANNEL_URL
+};
+const strList = (v) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : null);
+export function applySite(st = {}) {
+  const n = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+  site.maxFiles = n(st.maxFiles, 1, MAX_FILES_LIMIT) ?? C.MAX_FILES_PER_BOOKING;
+  site.noShowMinutes = n(st.noShowMinutes, 5, 180) ?? C.NO_SHOW_MINUTES;
+  site.materials = strList(st.materials)?.length ? strList(st.materials) : [...C.MATERIALS];
+  site.purposes = strList(st.purposes)?.length ? strList(st.purposes) : [...C.PURPOSES];
+  const t = (v, d) => (typeof v === "string" && v.trim() ? v.trim() : d);
+  site.location = t(st.location, C.LOCATION); site.contact = t(st.contact, C.CONTACT); site.hours = t(st.hours, C.HOURS_TEXT);
+  site.kakaoUrl = typeof st.kakaoUrl === "string" ? (/^https:\/\//.test(st.kakaoUrl.trim()) ? st.kakaoUrl.trim() : "") : C.KAKAO_CHANNEL_URL;
+}

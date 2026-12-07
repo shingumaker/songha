@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
   toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
-  newId, noticeOf, DEFAULT_NOTICE, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob
+  newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -147,8 +147,8 @@ export function console_() {
     try {
       if (t.dataset.onsite) { await fb.writeBatch(db).update(ref, { status: "onsite", updatedAt: Date.now(), history: hist("onsite") }).commit(); location.hash = `#/staff/record/${id}`; }
       if (t.dataset.noshow) {
-        const [y, m, d] = r.date.split("-").map(Number), due = new Date(y, m - 1, d, Number(r.time.slice(0, 2)), (Number(r.time.slice(3, 5)) || 0) + C.NO_SHOW_MINUTES);
-        if (new Date() < due && !confirm(`예약 후 ${C.NO_SHOW_MINUTES}분이 지나지 않았습니다. 그래도 노쇼로 처리할까요?`)) return;
+        const [y, m, d] = r.date.split("-").map(Number), due = new Date(y, m - 1, d, Number(r.time.slice(0, 2)), (Number(r.time.slice(3, 5)) || 0) + site.noShowMinutes);
+        if (new Date() < due && !confirm(`예약 후 ${site.noShowMinutes}분이 지나지 않았습니다. 그래도 노쇼로 처리할까요?`)) return;
         await fb.writeBatch(db).update(ref, { status: "noshow", updatedAt: Date.now(), history: hist("noshow") }).commit();
       }
       if (t.dataset.recv) await fb.writeBatch(db).update(ref, { status: "received", receivedAt: Date.now(), updatedAt: Date.now(), history: hist("received", "대리 수령 확인") }).commit();
@@ -184,8 +184,8 @@ export function record(id) {
       <div class="o-grid">
         <label>학과/소속<input name="dept" value="${esc(rec.dept || "")}"></label>
         <label>출력물 이름 *<input name="title" required value="${esc(rec.title || "")}"></label>
-        <label>사용 목적 *<select name="purpose" required>${["", "수업 과제", "캡스톤/졸업작품", "공모전·경진대회", "동아리·비교과", "창업·시제품", "개인 학습", "기타"].map((o) => `<option ${rec.purpose === o ? "selected" : ""}>${o}</option>`).join("")}</select></label>
-        <label>재료 · 색상<input name="material" value="${esc(rec.material || "PLA")}"></label>
+        <label>사용 목적 *<select name="purpose" required>${["", ...site.purposes, ...(rec.purpose && !site.purposes.includes(rec.purpose) ? [rec.purpose] : [])].map((o) => `<option ${rec.purpose === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></label>
+        <label>재료 · 색상<input name="material" list="matList" value="${esc(rec.material || site.materials[0] || "")}"><datalist id="matList">${site.materials.map((m) => `<option value="${esc(m)}">`).join("")}</datalist></label>
         <label>수량<input name="qty" type="number" min="1" value="${esc(rec.qty || 1)}"></label>
         <label>출력 시작<input name="start" type="time" value="${esc(rec.start || "")}"></label>
         <label>출력 종료(예정)<input name="end" type="time" value="${esc(rec.end || "")}"></label>
@@ -600,6 +600,18 @@ export function adminPage() {
     <section class="o-card"><h2>실적 통계</h2><div id="st"></div></section>
     <section class="o-card"><h2>운영 설정</h2><div class="o-row"><label>시간당 예약 가능 파일 수 <input type="number" id="cap" min="1" max="23" style="width:80px"></label><button class="o-btn" id="capSave">저장</button></div>
       <label class="o-check"><input type="checkbox" id="shared" ${isSharedDevice() ? "checked" : ""}>이 기기를 공용 PC로 사용</label></section>
+    <section class="o-card o-form"><h2>운영 값 · 목록 · 안내 문구 <small class="o-muted">저장하면 학생·운영자 화면에 바로 적용 (새로고침 시)</small></h2>
+      <div class="o-sgrid">
+        <label>1인 최대 파일 수 (1~${MAX_FILES_LIMIT})<input type="number" id="sMax" min="1" max="${MAX_FILES_LIMIT}"></label>
+        <label>노쇼 처리 기준 (예약 후 몇 분)<input type="number" id="sNs" min="5" max="180"></label>
+        <label>운영시간 문구<input id="sHours" maxlength="40" placeholder="평일 09:00 – 18:00"></label>
+        <label>장소<input id="sLoc" maxlength="60"></label>
+        <label>문의처<input id="sCon" maxlength="60"></label>
+        <label>카카오톡 채널 채팅 주소 <small class="o-muted">비우면 버튼 숨김</small><input id="sKakao" maxlength="200" placeholder="https://pf.kakao.com/..."></label>
+      </div>
+      <label>재료 · 색상 목록 <small class="o-muted">한 줄에 하나 · 이용기록 입력 시 선택지 (직접 입력도 가능)</small><textarea id="sMat" rows="4"></textarea></label>
+      <label>사용 목적 목록 <small class="o-muted">한 줄에 하나</small><textarea id="sPur" rows="4"></textarea></label>
+      <div class="o-row"><button type="button" class="o-btn ghost" id="sReset">기본값으로</button><button type="button" class="o-btn primary" id="sSave">운영 값 저장</button></div></section>
     <section class="o-card o-form"><h2>당일 안내 공지 <small class="o-muted">학생 예약 화면 하단 '당일' 칸에 표시 · 줄바꿈 그대로 표시</small></h2>
       <textarea id="notice" rows="4" maxlength="500"></textarea>
       <div class="o-row"><button type="button" class="o-btn ghost" id="noticeReset">기본 문구로</button><button type="button" class="o-btn primary" id="noticeSave">공지 저장</button></div></section>
@@ -637,7 +649,7 @@ export function adminPage() {
   };
   const drawClosed = () => { q("cdList").innerHTML = closed.length ? closed.map((d) => `<button type="button" class="o-chip" data-cd="${d}">${dateLabel(d)} ×</button>`).join("") : `<span class="o-muted">지정된 휴무일 없음</span>`; };
   fb.getDoc(settingsRef).then((s) => {
-    const st = s.exists() ? s.data() : {}; stCache = st; q("notice").value = noticeOf(st);
+    const st = s.exists() ? s.data() : {}; stCache = st; q("notice").value = noticeOf(st); applySite(st); fillSite();
     q("cap").value = st.capacity || C.DEFAULT_CAPACITY_PER_HOUR;
     q("ahead").value = st.daysAhead || C.BOOKING_DAYS_AHEAD;
     const wk = st.closedWeekdays || C.CLOSED_WEEKDAYS;
@@ -664,6 +676,23 @@ export function adminPage() {
     if (!slots.length) return toast("운영 시간대를 1개 이상 선택하세요.");
     const closedWeekdays = [...q("wk").querySelectorAll("input:checked")].map((c) => Number(c.value));
     try { await fb.setDoc(settingsRef, { ...stCache, capacity: cap(), daysAhead: ahead, closedWeekdays, closedDates: closed, closedSlotsByWeekday: byWd, closedSlotsByDate: byDate, slots }); toast("예약 일정을 저장했습니다."); }
+    catch { toast("저장하지 못했습니다."); }
+  };
+  const fillSite = (x = site) => {
+    q("sMax").value = x.maxFiles; q("sNs").value = x.noShowMinutes; q("sHours").value = x.hours; q("sLoc").value = x.location; q("sCon").value = x.contact;
+    q("sKakao").value = x.kakaoUrl || ""; q("sMat").value = x.materials.join("\n"); q("sPur").value = x.purposes.join("\n");
+  };
+  q("sReset").onclick = () => { fillSite({ maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, hours: C.HOURS_TEXT, location: C.LOCATION, contact: C.CONTACT, kakaoUrl: C.KAKAO_CHANNEL_URL, materials: C.MATERIALS, purposes: C.PURPOSES }); toast("기본값을 채웠습니다. 저장해야 적용됩니다."); };
+  q("sSave").onclick = async () => {
+    const maxFiles = Math.round(Number(q("sMax").value)), noShowMinutes = Math.round(Number(q("sNs").value));
+    if (!(maxFiles >= 1 && maxFiles <= MAX_FILES_LIMIT)) return toast(`1인 최대 파일 수는 1~${MAX_FILES_LIMIT}개입니다.`);
+    if (!(noShowMinutes >= 5 && noShowMinutes <= 180)) return toast("노쇼 기준은 5~180분으로 입력하세요.");
+    const lines = (id) => [...new Set(q(id).value.split("\n").map((x) => x.trim()).filter(Boolean))].slice(0, 30);
+    const materials = lines("sMat"), purposes = lines("sPur"), kakaoUrl = q("sKakao").value.trim();
+    if (!materials.length || !purposes.length) return toast("재료와 사용 목적은 1개 이상 입력하세요.");
+    if (kakaoUrl && !/^https:\/\//.test(kakaoUrl)) return toast("카카오톡 주소는 https:// 로 시작해야 합니다.");
+    const v = { maxFiles, noShowMinutes, materials, purposes, hours: q("sHours").value.trim() || C.HOURS_TEXT, location: q("sLoc").value.trim() || C.LOCATION, contact: q("sCon").value.trim() || C.CONTACT, kakaoUrl };
+    try { await fb.setDoc(settingsRef, { ...stCache, capacity: stCache.capacity || C.DEFAULT_CAPACITY_PER_HOUR, ...v }); Object.assign(stCache, v); applySite(stCache); fillSite(); toast("운영 값을 저장했습니다."); }
     catch { toast("저장하지 못했습니다."); }
   };
   q("noticeReset").onclick = () => { q("notice").value = DEFAULT_NOTICE; };
