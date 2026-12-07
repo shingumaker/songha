@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
   toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
-  newId, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob
+  newId, noticeOf, DEFAULT_NOTICE, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -581,6 +581,9 @@ export function adminPage() {
     <section class="o-card"><h2>실적 통계</h2><div id="st"></div></section>
     <section class="o-card"><h2>운영 설정</h2><div class="o-row"><label>시간당 예약 가능 파일 수 <input type="number" id="cap" min="1" max="23" style="width:80px"></label><button class="o-btn" id="capSave">저장</button></div>
       <label class="o-check"><input type="checkbox" id="shared" ${isSharedDevice() ? "checked" : ""}>이 기기를 공용 PC로 사용</label></section>
+    <section class="o-card o-form"><h2>당일 안내 공지 <small class="o-muted">학생 예약 화면 하단 '당일' 칸에 표시 · 줄바꿈 그대로 표시</small></h2>
+      <textarea id="notice" rows="4" maxlength="500"></textarea>
+      <div class="o-row"><button type="button" class="o-btn ghost" id="noticeReset">기본 문구로</button><button type="button" class="o-btn primary" id="noticeSave">공지 저장</button></div></section>
     <section class="o-card"><h2>예약 가능 일정</h2>
       <div class="o-row"><label>오늘부터 <input type="number" id="ahead" min="1" max="60" style="width:80px"> 일 이내 예약 가능</label></div>
       <div class="o-row" id="wk"><span class="o-muted">휴무 요일</span>${["일", "월", "화", "수", "목", "금", "토"].map((d, i) => `<label class="o-check"><input type="checkbox" value="${i}">${d}</label>`).join("")}</div>
@@ -615,7 +618,7 @@ export function adminPage() {
   };
   const drawClosed = () => { q("cdList").innerHTML = closed.length ? closed.map((d) => `<button type="button" class="o-chip" data-cd="${d}">${dateLabel(d)} ×</button>`).join("") : `<span class="o-muted">지정된 휴무일 없음</span>`; };
   fb.getDoc(settingsRef).then((s) => {
-    const st = s.exists() ? s.data() : {}; stCache = st;
+    const st = s.exists() ? s.data() : {}; stCache = st; q("notice").value = noticeOf(st);
     q("cap").value = st.capacity || C.DEFAULT_CAPACITY_PER_HOUR;
     q("ahead").value = st.daysAhead || C.BOOKING_DAYS_AHEAD;
     const wk = st.closedWeekdays || C.CLOSED_WEEKDAYS;
@@ -642,6 +645,12 @@ export function adminPage() {
     if (!slots.length) return toast("운영 시간대를 1개 이상 선택하세요.");
     const closedWeekdays = [...q("wk").querySelectorAll("input:checked")].map((c) => Number(c.value));
     try { await fb.setDoc(settingsRef, { ...stCache, capacity: cap(), daysAhead: ahead, closedWeekdays, closedDates: closed, closedSlotsByWeekday: byWd, closedSlotsByDate: byDate, slots }); toast("예약 일정을 저장했습니다."); }
+    catch { toast("저장하지 못했습니다."); }
+  };
+  q("noticeReset").onclick = () => { q("notice").value = DEFAULT_NOTICE; };
+  q("noticeSave").onclick = async () => {
+    const notice = q("notice").value.trim(); if (!notice) return toast("공지 내용을 입력하세요.");
+    try { await fb.setDoc(settingsRef, { ...stCache, capacity: stCache.capacity || C.DEFAULT_CAPACITY_PER_HOUR, notice }); stCache.notice = notice; toast("공지를 저장했습니다."); }
     catch { toast("저장하지 못했습니다."); }
   };
   q("capSave").onclick = async () => { try { await fb.setDoc(settingsRef, { capacity: cap() }, { merge: true }); toast("저장했습니다."); } catch { toast("저장하지 못했습니다."); } };

@@ -301,3 +301,4 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .o-answer { display: grid; gap: 4px; background: #ECFDF5; border-radius: 8px; padding: 10px 12px; }
 .v-ok { color: #157F66; } .v-no { color: #B3261E; }
 .o-aform { display: grid; gap: 8px; }
+.s-notice { margin: 0; white-space: pre-line; }

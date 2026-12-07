@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
-  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf
+  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -111,7 +111,8 @@ export function booking() {
       <div class="s-sum" id="sum">시간을 선택하세요</div>
       <button class="s-btn primary big" id="sb">예약 신청</button>
     </form>
-    <div class="s-must"><span>당일</span>출력 파일(STL/OBJ/3MF)을 USB나 클라우드 링크로 준비해 오세요.</div>`);
+    <div class="s-must"><span>당일</span><p class="s-notice" id="dayNotice">${esc(noticeOf())}</p></div>`);
+  fb.getDoc(settingsRef).then((s) => { const el = document.getElementById("dayNotice"); if (el) el.textContent = noticeOf(s.exists() ? s.data() : {}); }).catch(() => {});
 
   const drawTimes = () => {
     document.getElementById("fval").textContent = draft.files;

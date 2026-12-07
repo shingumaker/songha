@@ -194,3 +194,7 @@ export function stlInfo(buf) {
 export const fitsBuild = (dims) => { const d = [...dims].sort((a, b) => b - a), b = [...BUILD_VOLUME].sort((a, b) => b - a); return d.every((v, i) => v <= b[i]); };
 export function bufToB64(buf) { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
 export function b64ToBlob(b64) { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], { type: "model/stl" }); }
+
+// 예약 화면 하단 '당일' 안내 (관리 화면에서 수정: printSettings/main.notice)
+export const DEFAULT_NOTICE = "출력 파일을 STL 파일로 변환하여 USB에 담아 오세요.\n출력 설정 확인 후 출력을 진행합니다.\n출력 오류로 압출기 고장이 잦습니다.";
+export const noticeOf = (st = {}) => (typeof st.notice === "string" && st.notice.trim() ? st.notice : DEFAULT_NOTICE);
