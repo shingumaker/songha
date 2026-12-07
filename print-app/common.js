@@ -84,7 +84,7 @@ export function fmtTime(ms) {
 export function slotsFor(date, o = {}) {
   const [y, m, d] = date.split("-").map(Number), wd = new Date(y, m - 1, d).getDay();
   const off = [...((o.closedSlotsByWeekday || {})[wd] || []), ...((o.closedSlotsByDate || {})[date] || [])];
-  return C.SLOTS.filter((t) => !off.includes(t));
+  return (o.slots && o.slots.length ? o.slots : C.SLOTS).filter((t) => !off.includes(t));
 }
 // o: 관리자 설정(printSettings/main) { daysAhead, closedWeekdays, closedDates } — 없으면 config.js 기본값
 export function bookableDates(o = {}) {
@@ -101,7 +101,7 @@ export function bookableDates(o = {}) {
 }
 export function slotPast(date, time) {
   const [y, m, d] = date.split("-").map(Number);
-  return new Date(y, m - 1, d, Number(time.slice(0, 2)), 0) < new Date();
+  return new Date(y, m - 1, d, Number(time.slice(0, 2)), Number(time.slice(3, 5)) || 0) < new Date();
 }
 export function newId() {
   const d = new Date(), chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint32Array(6));
@@ -150,3 +150,10 @@ export async function loadPhotos(id) {
   const s = await getDocs(photosOf(id));
   return s.docs.map((d) => ({ ...d.data(), id: d.id })).sort((a, b) => a.createdAt - b.createdAt);
 }
+
+// 만족도 조사 문항 (별점은 고정, 아래 문항은 관리자가 수정: printSettings/main.surveyQuestions)
+export const DEFAULT_SURVEY = [
+  { id: "again", label: "다시 이용하실 건가요?", type: "choice", options: ["네", "보통", "아니요"], required: true },
+  { id: "comment", label: "개선했으면 하는 점", type: "text", required: false }
+];
+export const surveyQs = (st = {}) => (st.surveyQuestions && st.surveyQuestions.length ? st.surveyQuestions : DEFAULT_SURVEY);

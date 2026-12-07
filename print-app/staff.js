@@ -2,7 +2,7 @@
 import * as C from "./config.js";
 import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
-  toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf
+  toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -23,7 +23,7 @@ function shell(inner, back = false) {
     <header class="o-top"><div class="o-wrap">
       ${back ? `<a href="#/staff" class="o-link">‹ 콘솔</a>` : `<b>3D프린터 운영</b>`}
       <nav class="o-nav">
-        <a href="#/staff">콘솔</a><a href="#/staff/board">전체 현황</a><a href="#/staff/printers">프린터</a>
+        <a href="#/staff">콘솔</a><a href="#/staff/board">전체 현황</a><a href="#/staff/printers">프린터</a><a href="#/staff/survey">만족도</a>
         ${isAdmin() ? `<a href="#/staff/admin">관리</a>` : ""}
         <span class="o-role">${me.role === "admin" ? "관리자" : "매니저"} · ${esc(me.name)}</span>
         <button class="o-btn ghost" id="out">로그아웃</button>
@@ -127,7 +127,7 @@ export function console_() {
     try {
       if (t.dataset.onsite) { await fb.writeBatch(db).update(ref, { status: "onsite", updatedAt: Date.now(), history: hist("onsite") }).commit(); location.hash = `#/staff/record/${id}`; }
       if (t.dataset.noshow) {
-        const [y, m, d] = r.date.split("-").map(Number), due = new Date(y, m - 1, d, Number(r.time.slice(0, 2)), C.NO_SHOW_MINUTES);
+        const [y, m, d] = r.date.split("-").map(Number), due = new Date(y, m - 1, d, Number(r.time.slice(0, 2)), (Number(r.time.slice(3, 5)) || 0) + C.NO_SHOW_MINUTES);
         if (new Date() < due && !confirm(`예약 후 ${C.NO_SHOW_MINUTES}분이 지나지 않았습니다. 그래도 노쇼로 처리할까요?`)) return;
         await fb.writeBatch(db).update(ref, { status: "noshow", updatedAt: Date.now(), history: hist("noshow") }).commit();
       }
@@ -292,6 +292,86 @@ export function photosPage(id) {
   fb.getDoc(fb.doc(col.req, id)).then((s) => { r = s.exists() ? s.data() : null; draw(); }).catch(() => { document.getElementById("pc").innerHTML = "<p>불러오지 못했습니다.</p>"; });
 }
 
+// ---------- 활용 사진 미리보기 (팝업) ----------
+async function previewUsage(id) {
+  const box = document.createElement("div");
+  box.className = "o-modal"; box.innerHTML = `<div class="o-modal-in"><div class="o-prow"><b>활용 사진</b><button class="o-btn small" data-x>닫기</button></div><p class="o-muted">불러오는 중…</p></div>`;
+  box.onclick = (e) => { if (e.target === box || e.target.closest("[data-x]")) box.remove(); };
+  document.body.appendChild(box);
+  const all = await loadPhotos(id).catch(() => []), us = all.filter((p) => p.kind === "usage");
+  const r = await fb.getDoc(fb.doc(col.req, id)).then((s) => s.data()).catch(() => ({}));
+  box.querySelector(".o-muted").outerHTML = `<p class="o-muted">${esc(r?.name || "")} · ${esc(r?.record?.title || "")}</p>
+    ${r?.usageNote ? `<p>${esc(r.usageNote)}</p>` : ""}
+    <div class="o-prev">${us.map((p) => `<img src="${p.data}" alt="">`).join("") || "<p class='o-muted'>활용 사진이 없습니다.</p>"}</div>
+    ${isAdmin() ? `<a class="o-btn small" href="#/staff/photos/${esc(id)}">사진 관리(삭제)</a>` : ""}`;
+}
+
+// ---------- 만족도 조사: 현황 · 내려받기 · 문항 수정 ----------
+export function surveyPage() {
+  let all = [], st = {}, qs = surveyQs(), d1 = "", d2 = "";
+  shell(`<div class="o-head"><h1>만족도 조사</h1><div class="o-row"><input type="date" id="d1"> ~ <input type="date" id="d2"><button class="o-btn primary" id="sx">결과 엑셀 내려받기</button></div></div>
+    <div class="o-kpis" id="sk"></div><div id="sc"></div>
+    <section class="o-card"><h2>응답 목록</h2><div id="sl2"></div></section>
+    ${isAdmin() ? `<section class="o-card o-form"><h2>문항 수정 <small class="o-muted">별점(전체 만족도)은 고정 · 수정 후 새 응답부터 적용</small></h2><div id="qe"></div>
+      <div class="o-row"><button type="button" class="o-btn" id="qadd">문항 추가</button><button type="button" class="o-btn ghost" id="qreset">기본 문항으로</button><button type="button" class="o-btn primary" id="qsave">문항 저장</button></div></section>` : ""}`);
+  const q = (id) => document.getElementById(id);
+  const ans = (r, qq) => r.survey?.answers?.[qq.id] ?? (qq.id === "again" ? r.survey?.again : qq.id === "comment" ? r.survey?.comment : "") ?? "";
+  const rows = () => all.filter((r) => r.survey && (!d1 || r.date >= d1) && (!d2 || r.date <= d2)).sort((a, b) => (b.survey.at || 0) - (a.survey.at || 0));
+  const draw = () => {
+    const sv = rows(), n = sv.length, avg = n ? (sv.reduce((a, r) => a + r.survey.rating, 0) / n).toFixed(2) : "-";
+    q("sk").innerHTML = [["응답 수", n], ["평균 별점", avg], ...[5, 4, 3, 2, 1].map((k) => [`★${k}`, sv.filter((r) => r.survey.rating === k).length])]
+      .map(([l, v]) => `<div class="o-kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+    q("sc").innerHTML = qs.filter((qq) => qq.type === "choice").map((qq) => {
+      const c = {}; sv.forEach((r) => { const v = ans(r, qq); if (v) c[v] = (c[v] || 0) + 1; });
+      const tot = Object.values(c).reduce((a, b) => a + b, 0) || 1;
+      return `<section class="o-card"><h2>${esc(qq.label)}</h2>${(qq.options || []).map((o) => `<div class="o-bar"><span>${esc(o)}</span><i style="width:${Math.round(((c[o] || 0) / tot) * 100)}%"></i><b>${c[o] || 0}명 (${Math.round(((c[o] || 0) / tot) * 100)}%)</b></div>`).join("")}</section>`;
+    }).join("");
+    q("sl2").innerHTML = n ? `<table class="o-table"><thead><tr><th>응답일</th><th>이름</th><th>출력물</th><th>별점</th>${qs.map((qq) => `<th>${esc(qq.label)}</th>`).join("")}<th></th></tr></thead><tbody>
+      ${sv.map((r) => `<tr><td>${r.survey.at ? fmtTime(r.survey.at) : esc(r.date)}</td><td>${esc(r.name)}</td><td>${esc(r.record?.title || "")}</td><td>★${r.survey.rating}</td>${qs.map((qq) => `<td>${esc(ans(r, qq))}</td>`).join("")}
+      <td class="o-actions">${r.usagePhotoCount ? `<button type="button" class="o-btn small" data-usage="${esc(r.id)}">활용 사진</button>` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="o-muted">응답이 없습니다.</p>`;
+  };
+  const drawQe = () => {
+    if (!q("qe")) return;
+    q("qe").innerHTML = qs.map((qq, i) => `<div class="o-qrow" data-i="${i}"><input data-k="label" value="${esc(qq.label)}" placeholder="질문">
+      <select data-k="type"><option value="choice" ${qq.type === "choice" ? "selected" : ""}>선택형</option><option value="text" ${qq.type === "text" ? "selected" : ""}>서술형</option></select>
+      <input data-k="options" value="${esc((qq.options || []).join(", "))}" placeholder="보기 (쉼표로 구분)" ${qq.type === "choice" ? "" : "hidden"}>
+      <label class="o-check"><input type="checkbox" data-k="required" ${qq.required ? "checked" : ""}>필수</label><button type="button" class="o-btn small ghost" data-del="${i}">삭제</button></div>`).join("");
+  };
+  const readQe = () => [...document.querySelectorAll(".o-qrow")].map((el, i) => {
+    const g = (k) => el.querySelector(`[data-k="${k}"]`);
+    return { id: qs[i]?.id || "q" + Date.now().toString(36) + i, label: g("label").value.trim(), type: g("type").value,
+      options: g("options").value.split(",").map((x) => x.trim()).filter(Boolean), required: g("required").checked };
+  });
+  $app().onclick = (e) => {
+    const u = e.target.closest("[data-usage]"); if (u) return previewUsage(u.dataset.usage);
+    const d = e.target.closest("[data-del]"); if (d) { qs = readQe(); qs.splice(Number(d.dataset.del), 1); drawQe(); }
+  };
+  $app().onchange = (e) => { if (e.target.dataset?.k === "type") { qs = readQe(); drawQe(); } };
+  q("d1").onchange = (e) => { d1 = e.target.value; draw(); }; q("d2").onchange = (e) => { d2 = e.target.value; draw(); };
+  q("sx").onclick = async () => {
+    const XLSX = await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm");
+    const sv = rows(), wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sv.map((r) => ({ 응답일: r.survey.at ? fmtTime(r.survey.at) : "", 예약일: r.date, 학번: r.studentNo, 이름: r.name,
+      출력물: r.record?.title || "", 별점: r.survey.rating, ...Object.fromEntries(qs.map((qq) => [qq.label, ans(r, qq)])), 활용내용: r.usageNote || "" }))), "응답");
+    const sum = [{ 항목: "응답 수", 값: sv.length }, { 항목: "평균 별점", 값: sv.length ? +(sv.reduce((a, r) => a + r.survey.rating, 0) / sv.length).toFixed(2) : "" }];
+    qs.filter((qq) => qq.type === "choice").forEach((qq) => (qq.options || []).forEach((o) => sum.push({ 항목: `${qq.label} - ${o}`, 값: sv.filter((r) => ans(r, qq) === o).length })));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sum), "요약");
+    XLSX.writeFile(wb, `만족도조사_${d1 || "전체"}_${d2 || today()}.xlsx`);
+  };
+  if (isAdmin()) {
+    q("qadd").onclick = () => { qs = [...readQe(), { id: "q" + Date.now().toString(36), label: "", type: "choice", options: ["네", "아니요"], required: false }]; drawQe(); };
+    q("qreset").onclick = () => { qs = DEFAULT_SURVEY.map((x) => ({ ...x })); drawQe(); };
+    q("qsave").onclick = async () => {
+      const nq = readQe();
+      if (nq.some((x) => !x.label || (x.type === "choice" && x.options.length < 2))) return toast("질문을 입력하고, 선택형은 보기를 2개 이상 넣어 주세요.");
+      try { await fb.setDoc(settingsRef, { ...st, capacity: st.capacity || C.DEFAULT_CAPACITY_PER_HOUR, surveyQuestions: nq }); st.surveyQuestions = nq; qs = nq; toast("문항을 저장했습니다."); draw(); drawQe(); }
+      catch { toast("저장하지 못했습니다."); }
+    };
+  }
+  fb.getDoc(settingsRef).then((s) => { st = s.exists() ? s.data() : {}; qs = surveyQs(st); draw(); drawQe(); }).catch(() => {});
+  watchAll((x) => { all = x; draw(); });
+}
+
 // ---------- 프린터 23대 ----------
 export function printersPage() {
   let list = [], filter = "all";
@@ -332,10 +412,10 @@ export function board() {
     document.getElementById("tb").innerHTML = `<table class="o-table"><thead><tr><th>예약</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>장비</th><th>출력물</th><th>상태</th><th>만족도</th><th></th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${dateLabel(r.date)} ${esc(r.time)}</td><td>${esc(r.studentNo)}</td><td>${esc(r.name)}</td><td>${esc(r.cert)}</td><td>${r.files}</td>
       <td>${esc((r.record?.printers || []).map((n) => n + "번").join(", "))}</td><td>${esc(r.record?.title || "")}</td><td>${badge(r.status)}</td><td>${r.survey ? "★" + r.survey.rating : ""}</td>
-      <td class="o-actions">${["onsite", "printing", "done"].includes(r.status) ? `<a href="#/staff/record/${esc(r.id)}">기록</a>` : ""}${PHOTO_ADD_STATUS.includes(r.status) ? `<a href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="o-muted">기록이 없습니다.</td></tr>`}</tbody></table>`;
+      <td class="o-actions">${r.usagePhotoCount ? `<button type="button" class="o-btn small" data-usage="${esc(r.id)}">활용 사진</button>` : ""}${["onsite", "printing", "done"].includes(r.status) ? `<a href="#/staff/record/${esc(r.id)}">기록</a>` : ""}${PHOTO_ADD_STATUS.includes(r.status) ? `<a href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="o-muted">기록이 없습니다.</td></tr>`}</tbody></table>`;
   };
   document.getElementById("q").oninput = (e) => { q = e.target.value.trim(); draw(); };
-  $app().onclick = (e) => { const b = e.target.closest("[data-s]"); if (b) { st = b.dataset.s; draw(); } };
+  $app().onclick = (e) => { const u = e.target.closest("[data-usage]"); if (u) return previewUsage(u.dataset.usage); const b = e.target.closest("[data-s]"); if (b) { st = b.dataset.s; draw(); } };
   watchAll((x) => { all = x; draw(); });
 }
 
@@ -356,6 +436,8 @@ export function adminPage() {
       <div class="o-row" id="wk"><span class="o-muted">휴무 요일</span>${["일", "월", "화", "수", "목", "금", "토"].map((d, i) => `<label class="o-check"><input type="checkbox" value="${i}">${d}</label>`).join("")}</div>
       <div class="o-row"><span class="o-muted">휴무일(공휴일·행사·점검)</span><input type="date" id="cdIn"><button type="button" class="o-btn small" id="cdAdd">추가</button></div>
       <div class="o-row" id="cdList"></div>
+      <h2 style="margin-top:14px">운영 시간대 <small class="o-muted">30분 단위 · 누르면 추가/해제 (초록 = 예약 가능)</small></h2>
+      <div class="o-row" id="slotAll"></div>
       <h2 style="margin-top:14px">예약 시간 제한 <small class="o-muted">특정 요일·날짜에 열지 않을 시간</small></h2>
       <div class="o-row"><select id="tgKind"><option value="wd">매주 요일</option><option value="date">특정 날짜</option></select>
         <select id="tgWd">${["일", "월", "화", "수", "목", "금", "토"].map((d, i) => `<option value="${i}">${d}요일</option>`).join("")}</select>
@@ -368,13 +450,15 @@ export function adminPage() {
     <section class="o-card"><h2>학생 비밀번호 초기화</h2><form id="pf" class="o-row"><input name="sn" required placeholder="학번"><button class="o-btn">초기화</button></form></section>`);
   const q = (id) => document.getElementById(id);
   const range = () => all.filter((r) => (!q("d1").value || r.date >= q("d1").value) && (!q("d2").value || r.date <= q("d2").value));
-  let closed = [], byWd = {}, byDate = {}, stCache = {};
+  let closed = [], byWd = {}, byDate = {}, stCache = {}, slots = [...C.SLOTS];
+  const ALL30 = Array.from({ length: 28 }, (_, i) => `${String(8 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`); // 08:00~21:30
+  const drawSlots = () => { q("slotAll").innerHTML = ALL30.map((t) => `<button type="button" class="o-chip ${slots.includes(t) ? "on o-open" : ""}" data-open="${t}">${t}</button>`).join(""); };
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
   const tgMap = () => q("tgKind").value === "wd" ? [byWd, q("tgWd").value] : [byDate, q("tgDate").value];
   const drawTg = () => {
     q("tgWd").hidden = q("tgKind").value !== "wd"; q("tgDate").hidden = q("tgKind").value === "wd";
     const [m, k] = tgMap(), off = (k && m[k]) || [];
-    q("tgSlots").innerHTML = k ? C.SLOTS.map((t) => `<button type="button" class="o-chip ${off.includes(t) ? "on" : ""}" data-slot="${t}">${t}${off.includes(t) ? " 제한" : ""}</button>`).join("") : `<span class="o-muted">날짜를 고르세요</span>`;
+    q("tgSlots").innerHTML = k ? slots.map((t) => `<button type="button" class="o-chip ${off.includes(t) ? "on" : ""}" data-slot="${t}">${t}${off.includes(t) ? " 제한" : ""}</button>`).join("") : `<span class="o-muted">날짜를 고르세요</span>`;
     const lines = [...Object.entries(byWd).filter(([, v]) => v.length).map(([k2, v]) => `매주 ${WD[k2]}요일: ${v.join(", ")}`),
       ...Object.entries(byDate).filter(([d, v]) => v.length && d >= today()).sort().map(([d, v]) => `${dateLabel(d)}: ${v.join(", ")}`)];
     q("tgList").innerHTML = lines.length ? "현재 제한 — " + lines.map(esc).join(" · ") : "제한된 시간 없음";
@@ -387,8 +471,10 @@ export function adminPage() {
     const wk = st.closedWeekdays || C.CLOSED_WEEKDAYS;
     q("wk").querySelectorAll("input").forEach((c) => { c.checked = wk.includes(Number(c.value)); });
     closed = (st.closedDates || C.CLOSED_DATES).filter((d) => d >= today()).sort(); drawClosed();
+    slots = st.slots && st.slots.length ? st.slots : [...C.SLOTS]; drawSlots();
     byWd = st.closedSlotsByWeekday || {}; byDate = Object.fromEntries(Object.entries(st.closedSlotsByDate || {}).filter(([d]) => d >= today())); drawTg();
   });
+  q("slotAll").onclick = (e) => { const b = e.target.closest("[data-open]"); if (!b) return; const t = b.dataset.open; slots = slots.includes(t) ? slots.filter((x) => x !== t) : [...slots, t].sort(); drawSlots(); drawTg(); };
   q("tgKind").onchange = drawTg; q("tgWd").onchange = drawTg; q("tgDate").onchange = drawTg;
   q("tgSlots").onclick = (e) => {
     const b = e.target.closest("[data-slot]"); if (!b) return;
@@ -403,8 +489,9 @@ export function adminPage() {
   q("schSave").onclick = async () => {
     const ahead = Math.round(Number(q("ahead").value));
     if (!(ahead >= 1 && ahead <= 60)) return toast("예약 가능 기간은 1~60일로 입력하세요.");
+    if (!slots.length) return toast("운영 시간대를 1개 이상 선택하세요.");
     const closedWeekdays = [...q("wk").querySelectorAll("input:checked")].map((c) => Number(c.value));
-    try { await fb.setDoc(settingsRef, { ...stCache, capacity: cap(), daysAhead: ahead, closedWeekdays, closedDates: closed, closedSlotsByWeekday: byWd, closedSlotsByDate: byDate }); toast("예약 일정을 저장했습니다."); }
+    try { await fb.setDoc(settingsRef, { ...stCache, capacity: cap(), daysAhead: ahead, closedWeekdays, closedDates: closed, closedSlotsByWeekday: byWd, closedSlotsByDate: byDate, slots }); toast("예약 일정을 저장했습니다."); }
     catch { toast("저장하지 못했습니다."); }
   };
   q("capSave").onclick = async () => { try { await fb.setDoc(settingsRef, { capacity: cap() }, { merge: true }); toast("저장했습니다."); } catch { toast("저장하지 못했습니다."); } };

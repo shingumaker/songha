@@ -1,7 +1,7 @@
 // 학생 화면 (포스터 톤): 홈, 방문 예약, 내 현황판(본인 기록만), 다른 기기 조회, 수령·활용 사진·만족도
 import * as C from "./config.js";
 import {
-  db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast,
+  db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout
 } from "./common.js";
 
@@ -127,7 +127,7 @@ export function booking() {
   };
   const watch = () => {
     clear();
-    C.SLOTS.forEach((t) => {
+    (sched.slots && sched.slots.length ? sched.slots : C.SLOTS).forEach((t) => {
       const id = `${draft.date}_${t}`;
       unsubs.push(fb.onSnapshot(fb.doc(col.counts, id), (d) => { counts[id] = d.exists() ? d.data().count || 0 : 0; drawTimes(); }, () => {}));
     });
@@ -276,8 +276,7 @@ async function detail(r) {
     <button class="s-btn primary big">등록</button></form>`;
   if (r.status === "used") act = `<form class="s-card dash o" id="sf"><h2>6단계 · 만족도 조사</h2>
     <fieldset><legend>전체 만족도</legend><div class="stars" id="stars">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-star="${n}" aria-label="${n}점">★</button>`).join("")}</div></fieldset>
-    <fieldset><legend>다시 이용하실 건가요?</legend><div class="s-pills">${["네", "보통", "아니요"].map((x) => `<label class="pill"><input type="radio" name="again" value="${x}" required>${x}</label>`).join("")}</div></fieldset>
-    <label>개선했으면 하는 점<textarea name="comment" rows="2" maxlength="500"></textarea></label>
+    <div id="sq"><p class="hint">문항 불러오는 중…</p></div>
     <button class="s-btn primary big">제출하고 완료</button></form>`;
   if (r.status === "surveyed") act = `<p class="s-thanks">모든 과정이 완료되었습니다. 감사합니다!</p>`;
   el.innerHTML = `<section class="s-card"><div class="s-dhead"><span class="badge b-${r.status}">${STATUS[r.status]?.label}</span><small>${esc(r.id)}</small></div>
@@ -360,7 +359,12 @@ function bindDetail(r) {
   };
   const sf = document.getElementById("sf");
   if (sf) {
-    let rating = 0;
+    let rating = 0, qs = surveyQs();
+    const drawQs = () => { document.getElementById("sq").innerHTML = qs.map((q) => q.type === "choice"
+      ? `<fieldset><legend>${esc(q.label)}${q.required ? " *" : ""}</legend><div class="s-pills">${(q.options || []).map((x) => `<label class="pill"><input type="radio" name="q_${esc(q.id)}" value="${esc(x)}" ${q.required ? "required" : ""}>${esc(x)}</label>`).join("")}</div></fieldset>`
+      : `<label>${esc(q.label)}${q.required ? " *" : ""}<textarea name="q_${esc(q.id)}" rows="2" maxlength="500" ${q.required ? "required" : ""}></textarea></label>`).join(""); };
+    drawQs();
+    fb.getDoc(settingsRef).then((s) => { qs = surveyQs(s.exists() ? s.data() : {}); drawQs(); }).catch(() => {});
     sf.querySelector("#stars").onclick = (e) => {
       const b = e.target.closest("[data-star]"); if (!b) return;
       rating = Number(b.dataset.star);
@@ -372,7 +376,8 @@ function bindDetail(r) {
       const f = new FormData(sf);
       try {
         await fb.writeBatch(db).update(fb.doc(col.req, r.id), { status: "surveyed", updatedAt: Date.now(), history: hist("surveyed"),
-          survey: { rating, again: String(f.get("again")), comment: String(f.get("comment") || "").trim(), at: Date.now() } }).commit();
+          survey: (() => { const answers = {}; qs.forEach((q) => { answers[q.id] = String(f.get("q_" + q.id) || "").trim(); });
+            return { rating, answers, labels: Object.fromEntries(qs.map((q) => [q.id, q.label])), again: answers.again || "", comment: answers.comment || "", at: Date.now() }; })() }).commit();
         toast("감사합니다!");
       } catch { toast("제출하지 못했습니다."); }
     };
