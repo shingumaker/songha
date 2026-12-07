@@ -11,7 +11,7 @@ def req(method, path, data=None, headers=None):
     except urllib.error.HTTPError as e: return {"error": e.read().decode()[:400]}
 files = []
 for dp, dn, fn in os.walk(ROOT):
-    dn[:] = [d for d in dn if not d.startswith(".")]
+    dn[:] = [d for d in dn if not d.startswith(".") and d not in ("tests", "node_modules")]
     for f in fn:
         p = os.path.join(dp, f); b = open(p, "rb").read(); sha = hashlib.sha1(b).hexdigest()
         rel = "print-app/" + os.path.relpath(p, ROOT)

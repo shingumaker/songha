@@ -2,21 +2,24 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot,
-  writeBatch, runTransaction, deleteDoc, arrayUnion
+  writeBatch, runTransaction, deleteDoc, arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
   getAuth, onAuthStateChanged, signInAnonymously, signInWithPopup, GoogleAuthProvider, signOut
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import * as C from "./config.js";
 
-export const fb = { collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot, writeBatch, runTransaction, deleteDoc, arrayUnion, signInWithPopup, GoogleAuthProvider, signOut };
+export const fb = { collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot, writeBatch, runTransaction, deleteDoc, arrayUnion, arrayRemove, signInWithPopup, GoogleAuthProvider, signOut };
 const app = initializeApp(C.firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 export const col = {
   req: collection(db, "printRequests"), counts: collection(db, "printCounts"), students: collection(db, "printStudents"),
-  grants: collection(db, "printGrants"), staff: collection(db, "printStaff"), printers: collection(db, "printPrinters")
+  grants: collection(db, "printGrants"), staff: collection(db, "printStaff"), printers: collection(db, "printPrinters"),
+  qna: collection(db, "printQna"), memos: collection(db, "printMemos")
 };
+export const qnaPrivRef = (id) => doc(db, "printQna", id, "priv", "info");
+export const qnaStlOf = (id) => collection(db, "printQna", id, "stl");
 export const photosOf = (id) => collection(db, "printRequests", id, "photos");
 export const settingsRef = doc(db, "printSettings", "main");
 
@@ -162,3 +165,32 @@ export const DEFAULT_SURVEY = [
   { id: "comment", label: "개선했으면 하는 점", type: "text", required: false }
 ];
 export const surveyQs = (st = {}) => (st.surveyQuestions && st.surveyQuestions.length ? st.surveyQuestions : DEFAULT_SURVEY);
+
+// ---------- Q&A ----------
+export const QNA_CATS = ["출력물", "출력 가능여부", "기타"];
+export const STL_MAX_BYTES = 4 * 1024 * 1024; // STL 최대 4MB (Firestore 문서 여러 개로 나눠 저장)
+export const STL_CHUNK = 700000; // base64 글자 수 기준 조각 크기 (문서 1MiB 한도 아래)
+export const BUILD_VOLUME = [295, 195, 165]; // 메이커봇 리플리케이터+ 출력 가능 크기(mm)
+export const maskName = (n = "") => (n.length <= 1 ? n : n.length === 2 ? n[0] + "*" : n[0] + "*".repeat(n.length - 2) + n[n.length - 1]);
+// STL(바이너리·ASCII) 크기(mm)와 삼각형 수
+export function stlInfo(buf) {
+  const dv = new DataView(buf), mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+  const add = (x, y, z) => { [x, y, z].forEach((v, i) => { if (v < mn[i]) mn[i] = v; if (v > mx[i]) mx[i] = v; }); };
+  let tris = 0;
+  const n = buf.byteLength >= 84 ? dv.getUint32(80, true) : 0;
+  if (n > 0 && 84 + n * 50 === buf.byteLength) {
+    tris = n;
+    for (let i = 0; i < n; i++) for (let v = 0; v < 3; v++) { const o = 84 + i * 50 + 12 + v * 12; add(dv.getFloat32(o, true), dv.getFloat32(o + 4, true), dv.getFloat32(o + 8, true)); }
+  } else {
+    const t = new TextDecoder().decode(buf);
+    if (!/^\s*solid/.test(t)) return null;
+    const re = /vertex\s+(\S+)\s+(\S+)\s+(\S+)/g; let m, k = 0;
+    while ((m = re.exec(t))) { add(Number(m[1]), Number(m[2]), Number(m[3])); k++; }
+    tris = Math.floor(k / 3);
+  }
+  if (!tris || !isFinite(mn[0])) return null;
+  return { tris, dims: mx.map((v, i) => Math.round((v - mn[i]) * 10) / 10) };
+}
+export const fitsBuild = (dims) => { const d = [...dims].sort((a, b) => b - a), b = [...BUILD_VOLUME].sort((a, b) => b - a); return d.every((v, i) => v <= b[i]); };
+export function bufToB64(buf) { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+export function b64ToBlob(b64) { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], { type: "model/stl" }); }

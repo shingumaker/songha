@@ -46,3 +46,11 @@
 - 진행 상태 값: booked → onsite → printing → done → received → used → surveyed / noshow / canceled.
 - 규칙 v2 작성 완료(firestore.rules): printStudents(학번 비밀번호 해시), printGrants({uid}_{학번}), printCounts(시간별 파일 수), printSettings/main.capacity, printPrinters. printPublic·printSlots·printKeys 폐지.
 - 완료: (1) 규칙 테스트 24개 통과 (tests/rules.test.mjs), common.js(공통 모듈). 남은 작업: (2) student.js·staff.js 작성 후 app.js는 라우터만 (common.js 사용) (3) styles.css 학생=포스터 / 운영자=깔끔 (4) xlsx·hwpx/docx 내보내기 (5) E2E (6) README.
+
+## 추가 기능 (2026-12)
+- 만족도 문항 유형 4종: 선택형(하나) · 복수 선택 · 점수형(1~5) · 서술형. 유형별 집계·엑셀 요약.
+- 운영자 메모 + 댓글(콘솔 하단, printMemos): 운영자끼리만 열람. 작성자·관리자만 수정/삭제, 댓글은 본인·관리자 삭제.
+- 출력 시작 시 출력 담당자 선택(운영자 목록) → record.operator, 프린터 카드·엑셀 '출력담당'에 표시.
+- Q&A(printQna): 실명제(학번·이름 필수, priv 하위 문서에 따로 저장 — 운영자·작성 기기만 열람, 공개 목록엔 홍*동),
+  공개/비공개, 구분 출력물 / 출력 가능여부 / 기타. 출력 가능여부는 STL(최대 4MB, stl 하위 문서에 조각 저장) 필수 —
+  크기(mm)·삼각형 수 자동 계산, 운영자가 출력 가능/불가능 + 코멘트(선택)로 답변. 운영자 답변·수정·삭제.

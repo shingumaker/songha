@@ -51,7 +51,8 @@ service cloud.firestore {
     }
 
     match /printStaff/{email} {
-      allow read: if signedIn() && ((('email' in request.auth.token) && request.auth.token.email == email) || isAdmin());
+      // 운영자끼리는 이름 목록을 볼 수 있음 (출력 담당자 선택)
+      allow read: if signedIn() && ((('email' in request.auth.token) && request.auth.token.email == email) || isStaff());
       allow create, update: if isAdmin() && request.resource.data.role in ['manager', 'admin'] && request.resource.data.name is string;
       allow delete: if isAdmin() && request.auth.token.email != email;
     }
@@ -163,6 +164,60 @@ service cloud.firestore {
       allow read: if isStaff();
       allow write: if isStaff()
         && request.resource.data.status in ['ok', 'busy', 'admin', 'check', 'broken'];
+    }
+
+    // 운영자 메모 + 댓글 (운영자끼리만)
+    match /printMemos/{mid} {
+      allow read: if isStaff();
+      allow create: if isStaff()
+        && request.resource.data.keys().hasOnly(['id', 'text', 'by', 'byEmail', 'createdAt', 'comments'])
+        && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+        && request.resource.data.byEmail == request.auth.token.email
+        && request.resource.data.comments.size() == 0;
+      allow update: if isStaff() && (changed().hasOnly(['comments'])
+        || ((resource.data.byEmail == request.auth.token.email || isAdmin()) && changed().hasOnly(['text', 'updatedAt'])));
+      allow delete: if isStaff() && (resource.data.byEmail == request.auth.token.email || isAdmin());
+    }
+
+    // Q&A (실명제: 학번·이름은 priv에 따로, 공개 글에는 가린 이름만)
+    function qnaPath(qid) { return /databases/$(database)/documents/printQna/$(qid); }
+    function ownsQna(data) { return signedIn() && data.ownerUid == request.auth.uid; }
+    match /printQna/{qid} {
+      allow read: if isStaff() || resource.data.isPublic == true || ownsQna(resource.data);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['id', 'ownerUid', 'nameMasked', 'category', 'title', 'body', 'isPublic', 'stl', 'createdAt'])
+        && request.resource.data.id == qid
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.category in ['출력물', '출력 가능여부', '기타']
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 100
+        && request.resource.data.body is string && request.resource.data.body.size() <= 2000
+        && request.resource.data.isPublic is bool
+        && request.resource.data.nameMasked is string && request.resource.data.nameMasked.size() <= 20
+        && existsAfter(/databases/$(database)/documents/printQna/$(qid)/priv/info);
+      allow update: if isStaff() && changed().hasOnly(['answer', 'updatedAt']);
+      allow delete: if isStaff();
+
+      match /priv/{doc} {
+        allow read: if isStaff() || ownsQna(get(qnaPath(qid)).data);
+        allow create: if doc == 'info' && signedIn()
+          && getAfter(qnaPath(qid)).data.ownerUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['studentNo', 'name'])
+          && request.resource.data.studentNo is string && request.resource.data.studentNo.size() > 0 && request.resource.data.studentNo.size() <= 20
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 20;
+        allow update: if false;
+        allow delete: if isStaff();
+      }
+      // STL 파일 조각 (본인·운영자만)
+      match /stl/{part} {
+        allow read: if isStaff() || ownsQna(get(qnaPath(qid)).data);
+        allow create: if signedIn() && get(qnaPath(qid)).data.ownerUid == request.auth.uid
+          && get(qnaPath(qid)).data.category == '출력 가능여부'
+          && request.resource.data.keys().hasOnly(['i', 'data'])
+          && request.resource.data.i is int && request.resource.data.i >= 0 && request.resource.data.i < 10
+          && request.resource.data.data is string && request.resource.data.data.size() <= 700000;
+        allow update: if false;
+        allow delete: if isStaff();
+      }
     }
 
     match /{document=**} {

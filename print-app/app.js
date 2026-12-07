@@ -18,11 +18,13 @@ function route() {
     if (a === "printers") return O.printersPage();
     if (a === "board") return O.board();
     if (a === "survey") return O.surveyPage();
+    if (a === "qna") return O.qnaPage();
     if (a === "admin") return O.adminPage();
     return O.console_();
   }
   if (page === "new") return S.booking();
   if (page === "find") return S.find();
+  if (page === "qna") return a === "new" ? S.qnaNew() : S.qna(a);
   if (page === "my") return S.my(a);
   return S.home();
 }

@@ -1,8 +1,9 @@
-// 학생 화면 (포스터 톤): 홈, 방문 예약, 내 현황판(본인 기록만), 다른 기기 조회, 수령·활용 사진·만족도
+// 학생 화면 (포스터 톤): 홈, 방문 예약, 내 현황판(본인 기록만), 다른 기기 조회, 수령·활용 사진·만족도, Q&A
 import * as C from "./config.js";
 import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
-  newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout
+  newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
+  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -52,6 +53,7 @@ export function home() {
         <a class="s-tile" href="#/my"><b>내 현황판</b><span>내 예약·이용 기록만</span></a>
         <a class="s-tile" href="#/find"><b>다른 기기에서 조회</b><span>학번 + 비밀번호</span></a>
       </div>
+      <a class="s-tile s-wide" href="#/qna"><b>Q&amp;A 묻고 답하기</b><span>출력물 · 출력 가능여부(STL 확인) · 기타</span></a>
       ${sec("이용 절차")}
       <ol class="s-flow">${STUDENT_STEPS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>
       <div class="s-must"><span>필수</span><p>출력물 수령 후 <b>활용 사진</b>과 <b>만족도 조사</b>를<br>꼭 등록해 주세요.</p></div>
@@ -389,4 +391,84 @@ function bindDetail(r) {
       } catch { toast("제출하지 못했습니다."); }
     };
   }
+}
+
+// ---------- Q&A (실명제: 학번·이름 필수, 공개 글에는 가린 이름만 표시) ----------
+export function qna(sel) {
+  shell(`<h1 class="s-h1 g">Q&amp;A</h1><p class="s-lead">공개 질문과 내가 쓴 질문이 보입니다. 비공개 질문은 이 기기에서 쓴 본인과 운영자만 볼 수 있습니다.</p>
+    <a class="s-btn primary big" href="#/qna/new">＋ 질문하기</a><div id="qcat" class="s-qcat"></div><div id="ql"><p class="hint">불러오는 중…</p></div>`);
+  let pub = [], mine = [], cat = "";
+  const render = () => {
+    const el = document.getElementById("ql"); if (!el) return;
+    const m = new Map(); [...pub, ...mine].forEach((x) => m.set(x.id, x));
+    const all = [...m.values()].sort((a, b) => b.createdAt - a.createdAt), list = all.filter((x) => !cat || x.category === cat);
+    document.getElementById("qcat").innerHTML = ["", ...QNA_CATS].map((c) => `<button type="button" class="s-btn small ${cat === c ? "yellow" : ""}" data-qc="${esc(c)}">${c || "전체"} ${c ? all.filter((x) => x.category === c).length : all.length}</button>`).join("");
+    el.innerHTML = list.length ? list.map((x) => {
+      const on = x.id === sel, a = x.answer, my = x.ownerUid === me.uid;
+      return `<a class="s-rec ${on ? "on" : ""}" href="#/qna/${on ? "" : esc(x.id)}">
+        <span class="s-qtags"><span class="badge">${esc(x.category)}</span>${x.isPublic ? "" : `<span class="badge lock">🔒 비공개</span>`}<span class="badge ${a ? "b-surveyed" : "b-booked"}">${a ? "답변 완료" : "답변 대기"}</span></span>
+        <b>${esc(x.title)}</b><small>${esc(x.nameMasked)}${my ? " (나)" : ""} · ${fmtTime(x.createdAt)}</small></a>
+        ${on ? `<section class="s-card s-qdetail">${x.body ? `<p class="s-qbody">${esc(x.body)}</p>` : ""}
+          ${x.stl ? `<p class="hint">📦 ${esc(x.stl.name)} · ${x.stl.dims.join(" × ")} mm</p>` : ""}
+          ${a ? `<div class="s-qans"><b>운영자 답변</b>${x.category === "출력 가능여부" ? `<p class="s-verdict ${a.verdict === "가능" ? "ok" : "no"}">${a.verdict === "가능" ? "✅ 출력 가능" : "⛔ 출력 불가능"}</p>` : ""}${a.text ? `<p class="s-qbody">${esc(a.text)}</p>` : ""}<small>${fmtTime(a.at)}</small></div>`
+            : `<p class="hint">운영자가 확인 후 답변합니다.</p>`}</section>` : ""}`;
+    }).join("") : `<p class="hint">아직 질문이 없습니다.</p>`;
+  };
+  $app().onclick = (e) => { const b = e.target.closest("[data-qc]"); if (b) { cat = b.dataset.qc; render(); } };
+  const fail = () => { const el = document.getElementById("ql"); if (el && !pub.length && !mine.length) el.innerHTML = `<p class="err">Q&amp;A를 불러오지 못했습니다.</p>`; };
+  unsubs.push(fb.onSnapshot(fb.query(col.qna, fb.where("isPublic", "==", true)), (q) => { pub = q.docs.map((d) => d.data()); render(); }, fail));
+  if (me.uid) unsubs.push(fb.onSnapshot(fb.query(col.qna, fb.where("ownerUid", "==", me.uid)), (q) => { mine = q.docs.map((d) => d.data()); render(); }, () => {}));
+}
+
+export function qnaNew() {
+  shell(`<h1 class="s-h1 g">질문하기</h1><p class="s-lead">실명제로 운영합니다. 학번·이름은 운영자만 보고, 공개 목록에는 <b>홍*동</b>처럼 가려서 표시됩니다.</p>
+    <form class="s-card" id="qf">
+      <label>학번 *<input name="sn" required inputmode="numeric" maxlength="20" value="${esc(mySn())}" autocomplete="off"></label>
+      <label>이름(실명) *<input name="name" required maxlength="20" autocomplete="off"></label>
+      <fieldset><legend>질문 구분 *</legend><div class="s-pills">${QNA_CATS.map((c, i) => `<label class="pill"><input type="radio" name="cat" value="${esc(c)}" required ${i === 0 ? "checked" : ""}>${esc(c)}</label>`).join("")}</div></fieldset>
+      <div id="stlBox" hidden class="s-stlbox"><label>STL 파일 * <small>최대 4MB · 운영자가 출력 가능/불가능을 알려 드립니다</small>
+        <input type="file" name="stl" accept=".stl,model/stl,application/sla,application/vnd.ms-pki.stl"></label><p class="hint" id="stlInfo"></p></div>
+      <label>제목 *<input name="title" required maxlength="100"></label>
+      <label>내용<textarea name="body" rows="4" maxlength="2000" placeholder="궁금한 점을 적어 주세요"></textarea></label>
+      <fieldset><legend>공개 여부 *</legend><div class="s-pills s-two"><label class="pill"><input type="radio" name="pub" value="1" checked>공개</label><label class="pill"><input type="radio" name="pub" value="0">🔒 비공개</label></div>
+        <small>비공개 질문은 이 기기에서 쓴 본인과 운영자만 볼 수 있습니다.</small></fieldset>
+      <label class="check"><input type="checkbox" required><span>학번·이름 수집(질문 답변용, 12개월 후 파기)에 동의합니다.</span></label>
+      <button class="s-btn primary big" id="qsb">질문 등록</button></form>`);
+  const f = document.getElementById("qf"), box = document.getElementById("stlBox"), info = document.getElementById("stlInfo");
+  let stl = null;
+  const syncCat = () => { box.hidden = f.cat.value !== "출력 가능여부"; };
+  f.onchange = async (e) => {
+    if (e.target.name === "cat") syncCat();
+    if (e.target.name !== "stl") return;
+    stl = null; info.textContent = "";
+    const file = e.target.files[0]; if (!file) return;
+    if (!/\.stl$/i.test(file.name)) { info.textContent = "STL 파일(.stl)만 올릴 수 있습니다."; e.target.value = ""; return; }
+    if (file.size > STL_MAX_BYTES) { info.textContent = "4MB 이하 파일만 올릴 수 있습니다. 파일이 크면 카카오톡 채널로 문의해 주세요."; e.target.value = ""; return; }
+    const buf = await file.arrayBuffer(), m = stlInfo(buf);
+    if (!m) { info.textContent = "STL 파일을 읽지 못했습니다. 파일을 확인해 주세요."; e.target.value = ""; return; }
+    stl = { name: file.name.slice(0, 100), size: file.size, dims: m.dims, tris: m.tris, buf };
+    info.innerHTML = `크기 <b>${m.dims.join(" × ")} mm</b> · 삼각형 ${m.tris.toLocaleString()}개${fitsBuild(m.dims) ? "" : ` · <span class="err">출력 가능한 크기보다 큽니다</span>`}`;
+  };
+  syncCat();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = (k) => String(f[k].value || "").trim(), cat = f.cat.value, btn = document.getElementById("qsb");
+    if (cat === "출력 가능여부" && !stl) return toast("출력 가능여부를 확인할 STL 파일을 올려 주세요.");
+    if (!me.uid) return toast("잠시 후 다시 시도해 주세요.");
+    btn.disabled = true; btn.textContent = stl && cat === "출력 가능여부" ? "파일 올리는 중…" : "등록 중…";
+    const id = newId(), withStl = cat === "출력 가능여부" && stl;
+    try {
+      const b64 = withStl ? bufToB64(stl.buf) : "", parts = [];
+      for (let i = 0; i < b64.length; i += STL_CHUNK) parts.push(b64.slice(i, i + STL_CHUNK));
+      const b = fb.writeBatch(db);
+      b.set(fb.doc(col.qna, id), { id, ownerUid: me.uid, nameMasked: maskName(v("name")), category: cat, title: v("title"), body: v("body"), isPublic: f.pub.value === "1",
+        stl: withStl ? { name: stl.name, size: stl.size, dims: stl.dims, tris: stl.tris, parts: parts.length } : null, createdAt: Date.now() });
+      b.set(qnaPrivRef(id), { studentNo: v("sn"), name: v("name") });
+      await b.commit();
+      for (let i = 0; i < parts.length; i++) await fb.setDoc(fb.doc(qnaStlOf(id), String(i)), { i, data: parts[i] });
+      rememberSn(v("sn"));
+      toast("질문을 등록했습니다.");
+      location.hash = `#/qna/${id}`;
+    } catch (err) { console.error(err); btn.disabled = false; btn.textContent = "질문 등록"; toast("등록하지 못했습니다."); }
+  };
 }

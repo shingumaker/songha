@@ -1,8 +1,9 @@
-// 운영자 화면 (깔끔한 업무용): 로그인, 콘솔, 이용기록 입력, 노쇼, 프린터 23대, 전체 현황, 통계, 운영자 관리
+// 운영자 화면 (깔끔한 업무용): 로그인, 콘솔(운영자 메모·댓글), Q&A 답변, 이용기록 입력, 노쇼, 프린터 23대, 전체 현황, 통계, 운영자 관리
 import * as C from "./config.js";
 import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
-  toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE
+  toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
+  newId, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -23,7 +24,7 @@ function shell(inner, back = false) {
     <header class="o-top"><div class="o-wrap">
       ${back ? `<a href="#/staff" class="o-link">‹ 콘솔</a>` : `<b>3D프린터 운영</b>`}
       <nav class="o-nav">
-        <a href="#/staff">콘솔</a><a href="#/staff/board">전체 현황</a><a href="#/staff/printers">프린터</a><a href="#/staff/survey">만족도</a>
+        <a href="#/staff">콘솔</a><a href="#/staff/board">전체 현황</a><a href="#/staff/printers">프린터</a><a href="#/staff/survey">만족도</a><a href="#/staff/qna">Q&amp;A</a>
         ${isAdmin() ? `<a href="#/staff/admin">관리</a>` : ""}
         <span class="o-role">${me.role === "admin" ? "관리자" : "매니저"} · ${esc(me.name)}</span>
         <button class="o-btn ghost" id="out">로그아웃</button>
@@ -99,7 +100,11 @@ export function console_() {
   shell(`<div class="o-head"><h1>콘솔 <small>${dateLabel(today())}</small></h1><span id="pr" class="o-muted"></span></div>
     <div class="o-kpis" id="k"></div>
     <section class="o-card"><h2>오늘 방문 예약</h2><div id="t"></div></section>
-    <section class="o-card"><h2>노쇼 기록</h2><div id="ns"></div></section>`);
+    <section class="o-card"><h2>노쇼 기록</h2><div id="ns"></div></section>
+    <section class="o-card o-form" id="memoBox"><h2>운영자 메모 <small class="o-muted">운영자끼리만 보입니다 · 개인정보 금지</small></h2>
+      <form id="mf" class="o-memo-new"><textarea name="text" rows="2" maxlength="2000" required placeholder="인수인계, 장비 이슈, 공지 등을 남겨 주세요"></textarea><button class="o-btn primary">메모 남기기</button></form>
+      <div id="ml"><p class="o-muted">불러오는 중…</p></div></section>`);
+  memoBoard();
   const draw = () => {
     const td = all.filter((r) => r.date === today() && r.status !== "canceled").sort((a, b) => a.time.localeCompare(b.time));
     const cnt = (f) => all.filter(f).length;
@@ -140,7 +145,7 @@ export function console_() {
 
 // ---------- 이용기록 입력 (장비 선택 → 자동 출력 중) ----------
 export function record(id) {
-  let r = null, printers = [], picked = [], renderedStatus = null;
+  let r = null, printers = [], picked = [], renderedStatus = null, opNow = "";
   const shots = makeShots(() => C.MAX_PHOTOS);
   shell(`<div id="rc"><p class="o-muted">불러오는 중…</p></div>`, true);
   const draw = () => {
@@ -157,7 +162,7 @@ export function record(id) {
     }
     renderedStatus = r.status;
     document.getElementById("rc").innerHTML = `<div class="o-head"><h1>이용기록 입력</h1>${badge(r.status)}</div>
-    <div class="o-info"><span>예약 <b>${dateLabel(r.date)} ${esc(r.time)}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b></span><span>파일 <b>${r.files}개</b></span></div>
+    <div class="o-info"><span>예약 <b>${dateLabel(r.date)} ${esc(r.time)}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b></span><span>파일 <b>${r.files}개</b></span>${rec.operator ? `<span>출력 담당 <b>${esc(rec.operator)}</b></span>` : ""}</div>
     <form class="o-card o-form" id="rf">
       <h2>요청서 내용</h2>
       <div class="o-grid">
@@ -172,7 +177,7 @@ export function record(id) {
       <h2>사용 장비 <small class="o-muted">파일 1개 = 프린터 1대 · <span id="pcount">${picked.length}/${r.files} 선택</span></small></h2>
       <div class="o-printers" id="pp">${chips}</div>
       <div class="o-row">
-        <button type="button" class="o-btn primary" id="startBtn" ${r.status === "onsite" ? "" : "disabled"}>출력 시작 (장비 자동 '출력 중')</button>
+        <button type="button" class="o-btn primary" id="startBtn" ${r.status === "onsite" ? "" : "disabled"}>출력 시작 · 담당자 선택 (장비 자동 '출력 중')</button>
       </div>
       <h2>출력 결과</h2>
       <div class="o-row">${["성공", "부분 실패·재출력", "실패"].map((x) => `<label class="o-radio"><input type="radio" name="result" value="${x}" ${rec.result === x ? "checked" : ""}>${x}</label>`).join("")}</div>
@@ -187,10 +192,10 @@ export function record(id) {
   const formData = () => {
     const f = new FormData(document.getElementById("rf")), v = (k) => String(f.get(k) || "").trim();
     return { dept: v("dept"), title: v("title"), purpose: v("purpose"), material: v("material"), qty: Number(v("qty")) || 1, start: v("start"), end: v("end"),
-      result: v("result"), memo: v("memo"), signed: !!f.get("signed"), printers: [...picked], by: actor(), at: Date.now() };
+      result: v("result"), memo: v("memo"), signed: !!f.get("signed"), printers: [...picked], operator: opNow || r.record?.operator || "", by: actor(), at: Date.now() };
   };
   const setPrinters = (batch, status) => picked.forEach((no, i) => batch.set(fb.doc(col.printers, `p${no}`), status === "busy"
-    ? { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, endAt: formData().end, updatedAt: Date.now(), by: actor() }
+    ? { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, endAt: formData().end, operator: opNow || r.record?.operator || "", updatedAt: Date.now(), by: actor() }
     : { status: "ok", updatedAt: Date.now(), by: actor() }));
   const bind = () => {
     shots.bind();
@@ -203,8 +208,10 @@ export function record(id) {
     };
     document.getElementById("startBtn").onclick = async () => {
       if (picked.length !== r.files) return toast(`프린터를 ${r.files}대 선택해 주세요.`);
+      const op = await pickOperator(r.record?.operator); if (!op) return;
+      opNow = op;
       const b = fb.writeBatch(db);
-      b.update(fb.doc(col.req, r.id), { status: "printing", record: formData(), updatedAt: Date.now(), history: hist("printing", picked.map((n) => n + "번").join(",")) });
+      b.update(fb.doc(col.req, r.id), { status: "printing", record: formData(), updatedAt: Date.now(), history: hist("printing", `${picked.map((n) => n + "번").join(",")} · 담당 ${op}`) });
       setPrinters(b, "busy");
       try { await b.commit(); toast("출력을 시작했습니다."); } catch (e) { console.error(e); toast("저장하지 못했습니다."); }
     };
@@ -382,6 +389,139 @@ export function surveyPage() {
   watchAll((x) => { all = x; draw(); });
 }
 
+
+// ---------- 운영자 메모 + 댓글 (콘솔 하단) ----------
+function memoBoard() {
+  const box = document.getElementById("memoBox"), ml = document.getElementById("ml");
+  const mine = (x) => x.byEmail === me.email;
+  const render = (list) => {
+    ml.innerHTML = list.length ? list.map((m) => `<article class="o-memo" data-m="${esc(m.id)}">
+      <div class="o-prow"><b>${esc(actorLabel(m.by))}</b><small class="o-muted">${fmtTime(m.createdAt)}${m.updatedAt ? " · 수정됨" : ""}</small>
+        <span class="o-actions">${mine(m) || isAdmin() ? `<button type="button" class="o-btn small ghost" data-medit>수정</button><button type="button" class="o-btn small ghost" data-mdel>삭제</button>` : ""}</span></div>
+      <p class="o-memo-text">${esc(m.text)}</p>
+      <div class="o-comments">${(m.comments || []).map((c, i) => `<div class="o-comment"><b>${esc(actorLabel(c.by))}</b> <span>${esc(c.text)}</span> <small class="o-muted">${fmtTime(c.at)}</small>
+        ${c.byEmail === me.email || isAdmin() ? `<button type="button" class="o-btn small ghost" data-cdel="${i}">삭제</button>` : ""}</div>`).join("")}</div>
+      <form class="o-cform"><input name="c" maxlength="500" placeholder="댓글 달기" required><button class="o-btn small">등록</button></form>
+    </article>`).join("") : `<p class="o-muted">메모가 없습니다.</p>`;
+  };
+  let memos = [];
+  unsubs.push(fb.onSnapshot(fb.query(col.memos, fb.orderBy("createdAt", "desc")), (q) => { memos = q.docs.map((d) => d.data()); render(memos); },
+    () => { ml.innerHTML = `<p class="o-alert">메모를 불러오지 못했습니다. (Firestore 규칙 게시가 필요할 수 있습니다)</p>`; }));
+  box.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.id === "mf") {
+      const text = f.text.value.trim(); if (!text) return;
+      const id = newId();
+      try { await fb.setDoc(fb.doc(col.memos, id), { id, text, by: actor(), byEmail: me.email, createdAt: Date.now(), comments: [] }); f.reset(); }
+      catch { toast("메모를 남기지 못했습니다."); }
+      return;
+    }
+    const m = f.closest("[data-m]"); if (!m) return;
+    const text = f.c.value.trim(); if (!text) return;
+    try { await fb.setDoc(fb.doc(col.memos, m.dataset.m), { comments: fb.arrayUnion({ text, by: actor(), byEmail: me.email, at: Date.now() }) }, { merge: true }); }
+    catch { toast("댓글을 달지 못했습니다."); }
+  });
+  box.addEventListener("click", async (e) => {
+    const m = e.target.closest("[data-m]"); if (!m) return;
+    const memo = memos.find((x) => x.id === m.dataset.m); if (!memo) return;
+    const ref = fb.doc(col.memos, memo.id);
+    try {
+      if (e.target.closest("[data-mdel]")) { if (confirm("메모를 삭제할까요? 댓글도 함께 지워집니다.")) await fb.deleteDoc(ref); }
+      else if (e.target.closest("[data-medit]")) { const t = prompt("메모 수정", memo.text); if (t && t.trim() && t.trim() !== memo.text) await fb.setDoc(ref, { text: t.trim(), updatedAt: Date.now() }, { merge: true }); }
+      else { const c = e.target.closest("[data-cdel]"); if (c && confirm("댓글을 삭제할까요?")) await fb.setDoc(ref, { comments: fb.arrayRemove(memo.comments[Number(c.dataset.cdel)]) }, { merge: true }); }
+    } catch { toast("처리하지 못했습니다."); }
+  });
+}
+
+// ---------- 출력 담당자 선택 (출력 시작 시) ----------
+async function pickOperator(current = "") {
+  let names = [];
+  try { names = (await fb.getDocs(col.staff)).docs.map((d) => d.data().name).filter(Boolean); } catch { /* 규칙 게시 전: 본인만 */ }
+  if (me.name && !names.includes(me.name)) names.unshift(me.name);
+  names = [...new Set(names)].sort((a, b) => (a === (current || me.name) ? -1 : b === (current || me.name) ? 1 : a.localeCompare(b, "ko")));
+  return new Promise((done) => {
+    const box = document.createElement("div");
+    box.className = "o-modal";
+    box.innerHTML = `<div class="o-modal-in"><b>누가 출력을 걸었나요?</b><p class="o-muted">출력 담당자를 선택하면 출력이 시작됩니다.</p>
+      <div class="o-oplist">${names.map((n) => `<button type="button" class="o-btn ${n === (current || me.name) ? "primary" : ""}" data-op="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+      <button type="button" class="o-btn ghost" data-x>취소</button></div>`;
+    const close = (v) => { box.remove(); done(v); };
+    box.onclick = (e) => { const b = e.target.closest("[data-op]"); if (b) return close(b.dataset.op); if (e.target === box || e.target.closest("[data-x]")) close(""); };
+    document.body.appendChild(box);
+  });
+}
+
+// ---------- Q&A: 답변 · 삭제 ----------
+export function qnaPage() {
+  let all = [], cat = "all", only = "open", open = "";
+  const priv = {}, stlCache = {};
+  shell(`<div class="o-head"><h1>Q&amp;A</h1><div class="o-row" id="qf"></div></div><div id="ql"><p class="o-muted">불러오는 중…</p></div>`);
+  const q = (id) => document.getElementById(id);
+  const draw = () => {
+    const n = (f) => all.filter(f).length;
+    q("qf").innerHTML = [["open", `답변 대기 ${n((x) => !x.answer)}`], ["all", `전체 ${all.length}`]].map(([k, l]) => `<button class="o-chip ${only === k ? "on" : ""}" data-only="${k}">${l}</button>`).join("")
+      + ["all", ...QNA_CATS].map((c) => `<button class="o-chip ${cat === c ? "on" : ""}" data-cat="${esc(c)}">${c === "all" ? "모든 구분" : esc(c)}</button>`).join("");
+    const list = all.filter((x) => (only === "all" || !x.answer) && (cat === "all" || x.category === cat));
+    q("ql").innerHTML = list.length ? list.map((x) => {
+      const p = priv[x.id], a = x.answer, isOpen = open === x.id, poss = x.category === "출력 가능여부";
+      return `<article class="o-card o-qna ${a ? "" : "wait"}" data-q="${esc(x.id)}">
+        <div class="o-prow"><span><span class="o-tag">${esc(x.category)}</span> <span class="o-tag ${x.isPublic ? "" : "lock"}">${x.isPublic ? "공개" : "비공개"}</span> ${a ? `<span class="o-tag ok">답변 완료</span>` : `<span class="o-tag wait">답변 대기</span>`}</span>
+          <small class="o-muted">${fmtTime(x.createdAt)}</small></div>
+        <h2>${esc(x.title)}</h2>
+        <p class="o-muted">작성자 ${p ? `<b>${esc(p.name)}</b> (${esc(p.studentNo)})` : esc(x.nameMasked)}</p>
+        ${x.body ? `<p class="o-memo-text">${esc(x.body)}</p>` : ""}
+        ${x.stl ? `<div class="o-stl"><b>📦 ${esc(x.stl.name)}</b> <span>${(x.stl.size / 1024 / 1024).toFixed(2)}MB · ${x.stl.dims.join(" × ")} mm · 삼각형 ${x.stl.tris.toLocaleString()}개</span>
+          <span class="o-tag ${fitsBuild(x.stl.dims) ? "ok" : "no"}">${fitsBuild(x.stl.dims) ? "출력 크기 안" : `출력 크기 초과(최대 ${BUILD_VOLUME.join("×")}mm)`}</span>
+          <button type="button" class="o-btn small" data-dl>STL 내려받기</button></div>` : ""}
+        ${a ? `<div class="o-answer">${poss ? `<b class="${a.verdict === "가능" ? "v-ok" : "v-no"}">${a.verdict === "가능" ? "✅ 출력 가능" : "⛔ 출력 불가능"}</b>` : ""}${a.text ? `<p class="o-memo-text">${esc(a.text)}</p>` : ""}<small class="o-muted">${esc(actorLabel(a.by))} · ${fmtTime(a.at)}</small></div>` : ""}
+        ${isOpen ? `<form class="o-form o-aform">
+          ${poss ? `<div class="o-row">${["가능", "불가능"].map((v) => `<label class="o-radio"><input type="radio" name="verdict" value="${v}" required ${a?.verdict === v ? "checked" : ""}>출력 ${v}</label>`).join("")}</div>
+            <label>코멘트 (선택)<textarea name="text" rows="2" maxlength="2000">${esc(a?.text || "")}</textarea></label>`
+          : `<label>답변<textarea name="text" rows="3" maxlength="2000" required>${esc(a?.text || "")}</textarea></label>`}
+          <div class="o-row"><button class="o-btn primary">${a ? "답변 수정" : "답변 등록"}</button><button type="button" class="o-btn ghost" data-close>닫기</button></div></form>` : ""}
+        <div class="o-row">${isOpen ? "" : `<button type="button" class="o-btn small primary" data-ans>${a ? "답변 수정" : "답변하기"}</button>`}<button type="button" class="o-btn small ghost" data-del>삭제</button></div>
+      </article>`;
+    }).join("") : `<p class="o-muted">해당하는 질문이 없습니다.</p>`;
+  };
+  const loadPriv = (list) => list.filter((x) => !priv[x.id]).forEach((x) => fb.getDoc(qnaPrivRef(x.id)).then((d) => { if (d.exists()) { priv[x.id] = d.data(); draw(); } }).catch(() => {}));
+  const stlB64 = async (x) => stlCache[x.id] ||= (await fb.getDocs(qnaStlOf(x.id))).docs.map((d) => d.data()).sort((a, b) => a.i - b.i).map((d) => d.data).join("");
+  $app().onclick = async (e) => {
+    const o = e.target.closest("[data-only]"); if (o) { only = o.dataset.only; return draw(); }
+    const c = e.target.closest("[data-cat]"); if (c) { cat = c.dataset.cat; return draw(); }
+    const card = e.target.closest("[data-q]"); if (!card) return;
+    const x = all.find((y) => y.id === card.dataset.q); if (!x) return;
+    if (e.target.closest("[data-ans]")) { open = x.id; return draw(); }
+    if (e.target.closest("[data-close]")) { open = ""; return draw(); }
+    if (e.target.closest("[data-dl]")) {
+      try { const url = URL.createObjectURL(b64ToBlob(await stlB64(x))); const a = document.createElement("a"); a.href = url; a.download = x.stl.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000); }
+      catch { toast("파일을 받지 못했습니다."); }
+      return;
+    }
+    if (e.target.closest("[data-del]")) {
+      if (!confirm(`'${x.title}' 질문을 삭제할까요? 첨부 파일과 답변도 지워집니다.`)) return;
+      try {
+        const b = fb.writeBatch(db);
+        if (x.stl) (await fb.getDocs(qnaStlOf(x.id))).docs.forEach((d) => b.delete(d.ref));
+        b.delete(qnaPrivRef(x.id)); b.delete(fb.doc(col.qna, x.id));
+        await b.commit(); toast("삭제했습니다.");
+      } catch { toast("삭제하지 못했습니다."); }
+    }
+  };
+  $app().onsubmit = async (e) => {
+    const card = e.target.closest("[data-q]"); if (!card) return;
+    e.preventDefault();
+    const x = all.find((y) => y.id === card.dataset.q), f = new FormData(e.target);
+    const answer = { text: String(f.get("text") || "").trim(), by: actor(), at: Date.now() };
+    if (x.category === "출력 가능여부") { answer.verdict = String(f.get("verdict") || ""); if (!answer.verdict) return toast("출력 가능/불가능을 선택해 주세요."); }
+    else if (!answer.text) return toast("답변을 입력해 주세요.");
+    try { await fb.setDoc(fb.doc(col.qna, x.id), { answer, updatedAt: Date.now() }, { merge: true }); open = ""; toast("답변을 등록했습니다."); }
+    catch { toast("저장하지 못했습니다."); }
+  };
+  unsubs.push(fb.onSnapshot(fb.query(col.qna, fb.orderBy("createdAt", "desc")), (s) => { all = s.docs.map((d) => d.data()); loadPriv(all); draw(); },
+    () => { q("ql").innerHTML = `<p class="o-alert">Q&amp;A를 불러오지 못했습니다. (Firestore 규칙 게시가 필요할 수 있습니다)</p>`; }));
+}
+
 // ---------- 프린터 23대 ----------
 export function printersPage() {
   let list = [], filter = "all";
@@ -396,7 +536,7 @@ export function printersPage() {
       <div class="o-pcard ps-${p.status}"><div class="o-prow"><b>${esc(p.name)}</b><span class="o-dot"></span></div>
         <small>${esc(p.model)}${p.material ? " · " + esc(p.material) : ""}</small>
         <span class="o-pstat">${PRINTER_STATUS[p.status]}</span>
-        <small>${p.status === "busy" ? `${esc(p.user)} ${esc(p.studentNo)} · 파일 ${p.fileIdx}/${p.fileTotal}${p.endAt ? " · " + esc(p.endAt) + " 종료" : ""}` : esc(p.note || "")}</small>
+        <small>${p.status === "busy" ? `${esc(p.user)} ${esc(p.studentNo)} · 파일 ${p.fileIdx}/${p.fileTotal}${p.endAt ? " · " + esc(p.endAt) + " 종료" : ""}${p.operator ? " · 담당 " + esc(p.operator) : ""}` : esc(p.note || "")}</small>
         <select data-p="${p.id}" aria-label="${esc(p.name)} 상태">${Object.entries(PRINTER_STATUS).map(([k, l]) => `<option value="${k}" ${p.status === k ? "selected" : ""} ${k === "busy" ? "disabled" : ""}>${l}</option>`).join("")}</select>
       </div>`).join("");
   };
