@@ -99,11 +99,11 @@ export function console_() {
   let all = [], printers = [];
   shell(`<div class="o-head"><h1>콘솔 <small>${dateLabel(today())}</small></h1><span id="pr" class="o-muted"></span></div>
     <div class="o-kpis" id="k"></div>
+    <section class="o-card o-form" id="memoBox"><h2>${dateLabel(today())} 출력 주의사항 <small class="o-muted">운영자끼리만 보입니다 · 댓글 가능 · 개인정보 금지</small></h2>
+      <form id="mf" class="o-memo-new"><textarea name="text" rows="2" maxlength="2000" required placeholder="출력할 때 주의할 점 (장비 이상, 재료 부족, 설정 변경 등)"></textarea><button class="o-btn primary">주의사항 남기기</button></form>
+      <div id="ml"><p class="o-muted">불러오는 중…</p></div></section>
     <section class="o-card"><h2>오늘 방문 예약</h2><div id="t"></div></section>
-    <section class="o-card"><h2>노쇼 기록</h2><div id="ns"></div></section>
-    <section class="o-card o-form" id="memoBox"><h2>운영자 메모 <small class="o-muted">운영자끼리만 보입니다 · 개인정보 금지</small></h2>
-      <form id="mf" class="o-memo-new"><textarea name="text" rows="2" maxlength="2000" required placeholder="인수인계, 장비 이슈, 공지 등을 남겨 주세요"></textarea><button class="o-btn primary">메모 남기기</button></form>
-      <div id="ml"><p class="o-muted">불러오는 중…</p></div></section>`);
+    <section class="o-card"><h2>노쇼 기록</h2><div id="ns"></div></section>`);
   memoBoard();
   const draw = () => {
     const td = all.filter((r) => r.date === today() && r.status !== "canceled").sort((a, b) => a.time.localeCompare(b.time));
@@ -114,8 +114,10 @@ export function console_() {
     ].map(([l, n]) => `<div class="o-kpi"><b>${n}</b><span>${l}</span></div>`).join("");
     const ok = printers.filter((p) => p.status === "ok").length;
     document.getElementById("pr").textContent = printers.length ? `사용 가능 프린터 ${ok}/${C.PRINTERS.length}` : "";
-    document.getElementById("t").innerHTML = td.length ? `<table class="o-table"><thead><tr><th>시간</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>상태</th><th></th></tr></thead><tbody>
+    // 비고 입력 중에는 표를 다시 그리지 않음 (입력 내용 보존)
+    if (!document.activeElement?.dataset?.note) document.getElementById("t").innerHTML = td.length ? `<table class="o-table"><thead><tr><th>시간</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>상태</th><th>비고</th><th></th></tr></thead><tbody>
       ${td.map((r) => `<tr><td>${esc(r.time)}</td><td>${esc(r.studentNo)}</td><td>${esc(r.name)}</td><td>${esc(r.cert)}</td><td>${r.files}</td><td>${badge(r.status)}</td>
+      <td><input class="o-note" data-note="${esc(r.id)}" value="${esc(r.staffNote || "")}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고"></td>
       <td class="o-actions">${r.status === "booked" ? `<button class="o-btn small primary" data-onsite="${r.id}">방문·요청서 작성</button><button class="o-btn small" data-noshow="${r.id}">노쇼</button>` : ""}
       ${["onsite", "printing"].includes(r.status) ? `<a class="o-btn small primary" href="#/staff/record/${esc(r.id)}">이용기록 입력</a>` : ""}
       ${r.status === "done" ? `<button class="o-btn small" data-recv="${r.id}">수령 처리</button>` : ""}
@@ -125,6 +127,14 @@ export function console_() {
     document.getElementById("ns").innerHTML = nsRows.length ? `<table class="o-table"><thead><tr><th>학번</th><th>이름</th><th>누적</th><th>최근</th><th>처리</th></tr></thead><tbody>
       ${nsRows.map((x) => { const l = x.list.sort((a, b) => b.updatedAt - a.updatedAt)[0]; return `<tr><td>${esc(x.sn)}</td><td>${esc(x.name)}</td><td><b class="${x.list.length >= 2 ? "o-warn" : ""}">${x.list.length}회</b></td><td>${dateLabel(l.date)} ${esc(l.time)}</td><td>${esc(actorLabel((l.history || []).slice(-1)[0]?.by))}</td></tr>`; }).join("")}</tbody></table>` : `<p class="o-muted">노쇼 기록이 없습니다.</p>`;
   };
+  $app().onchange = async (e) => {
+    const n = e.target.closest("[data-note]"); if (!n) return;
+    const r = all.find((x) => x.id === n.dataset.note), v = n.value.trim();
+    if (!r || v === (r.staffNote || "")) return;
+    try { await fb.writeBatch(db).update(fb.doc(col.req, r.id), { staffNote: v, updatedAt: Date.now() }).commit(); n.classList.add("saved"); setTimeout(() => n.classList.remove("saved"), 1200); toast("비고를 저장했습니다."); }
+    catch { toast("비고를 저장하지 못했습니다."); }
+  };
+  $app().onkeydown = (e) => { if (e.key === "Enter" && e.target.dataset?.note) e.target.blur(); };
   $app().onclick = async (e) => {
     const t = e.target.closest("[data-onsite],[data-noshow],[data-recv]");
     if (!t) return;
@@ -162,7 +172,7 @@ export function record(id) {
     }
     renderedStatus = r.status;
     document.getElementById("rc").innerHTML = `<div class="o-head"><h1>이용기록 입력</h1>${badge(r.status)}</div>
-    <div class="o-info"><span>예약 <b>${dateLabel(r.date)} ${esc(r.time)}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b></span><span>파일 <b>${r.files}개</b></span>${rec.operator ? `<span>출력 담당 <b>${esc(rec.operator)}</b></span>` : ""}</div>
+    <div class="o-info"><span>예약 <b>${dateLabel(r.date)} ${esc(r.time)}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b></span><span>파일 <b>${r.files}개</b></span>${rec.operator ? `<span>출력 담당 <b>${esc(rec.operator)}</b></span>` : ""}${r.staffNote ? `<span>비고 <b>${esc(r.staffNote)}</b></span>` : ""}</div>
     <form class="o-card o-form" id="rf">
       <h2>요청서 내용</h2>
       <div class="o-grid">

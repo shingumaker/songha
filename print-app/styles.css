@@ -302,3 +302,5 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .v-ok { color: #157F66; } .v-no { color: #B3261E; }
 .o-aform { display: grid; gap: 8px; }
 .s-notice { margin: 0; white-space: pre-line; }
+.o-note { width: 100%; min-width: 140px; min-height: 32px; border: 1px solid #D1D5DB; border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 13px; }
+.o-note.saved { border-color: #1F9D7F; background: #ECFDF5; }

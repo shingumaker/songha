@@ -12,7 +12,7 @@ export async function exportXlsx(rows) {
     학과: r.record?.dept, 파일수: r.files, 장비: (r.record?.printers || []).map((n) => n + "번").join(", "), 출력물: r.record?.title,
     목적: r.record?.purpose, 재료: r.record?.material, 수량: r.record?.qty, 출력시작: r.record?.start, 출력종료: r.record?.end,
     결과: r.record?.result, 출력담당: r.record?.operator, 처리자: actorLabel(r.record?.by), 출력완료: at(r, "done"), 수령: at(r, "received"), 활용사진: r.usagePhotoCount || 0,
-    활용내용: r.usageNote, 만족도: r.survey?.rating, 재이용: r.survey?.again, 의견: r.survey?.comment, 메모: r.record?.memo
+    활용내용: r.usageNote, 만족도: r.survey?.rating, 재이용: r.survey?.again, 의견: r.survey?.comment, 메모: r.record?.memo, 비고: r.staffNote
   })).map((o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "number" ? v : safe(v)])));
   const ns = {};
   rows.filter((r) => r.status === "noshow").forEach((r) => { (ns[r.studentNo] ||= { 학번: r.studentNo, 이름: r.name, 횟수: 0, 날짜: [] }); ns[r.studentNo].횟수++; ns[r.studentNo].날짜.push(`${r.date} ${r.time}`); });
