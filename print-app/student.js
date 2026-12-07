@@ -18,7 +18,7 @@ const rememberSn = (sn) => {
   if (!isSharedDevice()) lsSet("print-my-sn", sn);
 };
 
-const LOGO = `<svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><rect x="3" y="3" width="94" height="94" rx="26" fill="#8CC63F"/><path d="M14 14Q50 40 86 14Q60 50 86 86Q50 60 14 86Q40 50 14 14z" fill="#fff"/><circle cx="50" cy="22" r="6" fill="#8CC63F"/><text x="50" y="50" text-anchor="middle" font-size="15" font-weight="700" fill="#1F1F1F">新</text><text x="50" y="68" text-anchor="middle" font-size="15" font-weight="700" fill="#1F1F1F">丘</text></svg>`;
+const LOGO = `<img class="logo" src="logo.png" alt="신구대학교">`;
 
 function shell(inner, back = true) {
   $app().innerHTML = `<div class="stu">

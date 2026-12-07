@@ -12,7 +12,7 @@ button, input, select, textarea { font: inherit; }
 .stu { max-width: 480px; margin: 0 auto; padding: 0 16px 24px; }
 .s-top { display: flex; justify-content: space-between; align-items: center; min-height: 56px; }
 .s-brand { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 14px; }
-.logo { width: 26px; height: 26px; flex: none; }
+.logo { width: 26px; height: 26px; flex: none; object-fit: contain; }
 .s-back { font-weight: 700; text-decoration: none; min-height: 44px; display: flex; align-items: center; }
 .s-staff { justify-self: end; margin-top: 14px; padding: 4px 8px; font-size: 11px; color: #E3D3B4; text-decoration: none; }
 .s-staff:hover, .s-staff:focus-visible { color: #5B5446; }

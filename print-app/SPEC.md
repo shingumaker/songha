@@ -3,7 +3,7 @@
 디자인 시안: https://claude.ai/artifact/M9Ug7GshsidJHvSc5bjwA8 (scratchpad/design/project/*.dc.html 참고)
 톤: 포스터 스타일 — 크림 #FFF4DE, 청록 #1F9D7F/#157F66, 노랑 #FFC83D/#FFE7A6, 주황 #FF7A1A, 검정 #1F1F1F 2px 외곽선,
 그림자 진 굵은 제목(Black Han Sans), 본문 Noto Sans KR, 말풍선 태그, 노란 라벨+청록 큰 숫자.
-브랜드: "신구대학교 창의융합혁신센터" (로고: 녹색 #8CC63F 둥근 사각형 — 공식 파일 받으면 교체), 메인 타이틀 "신구대학교 메이커스페이스 / 3D프린터 / 출력 예약하기".
+브랜드: "신구대학교 창의융합혁신센터" (로고: 공식 파일 print-app/logo.png), 메인 타이틀 "신구대학교 메이커스페이스 / 3D프린터 / 출력 예약하기".
 장소: 미래창의관 지하 1층 3D프린팅룸 · 문의 031-740-1241 / 카카오톡 채널.
 
 ## 역할
