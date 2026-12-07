@@ -602,7 +602,7 @@ export function adminPage() {
       <label class="o-check"><input type="checkbox" id="shared" ${isSharedDevice() ? "checked" : ""}>이 기기를 공용 PC로 사용</label></section>
     <section class="o-card o-form"><h2>운영 값 · 목록 · 안내 문구 <small class="o-muted">저장하면 학생·운영자 화면에 바로 적용 (새로고침 시)</small></h2>
       <div class="o-sgrid">
-        <label>1인 최대 파일 수 (1~${MAX_FILES_LIMIT})<input type="number" id="sMax" min="1" max="${MAX_FILES_LIMIT}"></label>
+        <label>1인 1일 최대 파일 수 (1~${MAX_FILES_LIMIT})<input type="number" id="sMax" min="1" max="${MAX_FILES_LIMIT}"></label>
         <label>노쇼 처리 기준 (예약 후 몇 분)<input type="number" id="sNs" min="5" max="180"></label>
         <label>운영시간 문구<input id="sHours" maxlength="40" placeholder="평일 09:00 – 18:00"></label>
         <label>장소<input id="sLoc" maxlength="60"></label>
@@ -685,7 +685,7 @@ export function adminPage() {
   q("sReset").onclick = () => { fillSite({ maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, hours: C.HOURS_TEXT, location: C.LOCATION, contact: C.CONTACT, kakaoUrl: C.KAKAO_CHANNEL_URL, materials: C.MATERIALS, purposes: C.PURPOSES }); toast("기본값을 채웠습니다. 저장해야 적용됩니다."); };
   q("sSave").onclick = async () => {
     const maxFiles = Math.round(Number(q("sMax").value)), noShowMinutes = Math.round(Number(q("sNs").value));
-    if (!(maxFiles >= 1 && maxFiles <= MAX_FILES_LIMIT)) return toast(`1인 최대 파일 수는 1~${MAX_FILES_LIMIT}개입니다.`);
+    if (!(maxFiles >= 1 && maxFiles <= MAX_FILES_LIMIT)) return toast(`1인 1일 최대 파일 수는 1~${MAX_FILES_LIMIT}개입니다.`);
     if (!(noShowMinutes >= 5 && noShowMinutes <= 180)) return toast("노쇼 기준은 5~180분으로 입력하세요.");
     const lines = (id) => [...new Set(q(id).value.split("\n").map((x) => x.trim()).filter(Boolean))].slice(0, 30);
     const materials = lines("sMat"), purposes = lines("sPur"), kakaoUrl = q("sKakao").value.trim();

@@ -97,7 +97,7 @@ export function booking() {
       <h2 class="num"><i>2</i>방문 날짜 · 시간</h2>
       <div class="s-cal" id="dates"></div>
       <p class="s-pick" id="pick"></p>
-      <div class="s-files"><span><b>출력할 파일 수</b><small>1인 최대 ${site.maxFiles}개 · 파일 1개 = 1자리</small></span>
+      <div class="s-files"><span><b>출력할 파일 수</b><small>1인 하루 최대 ${site.maxFiles}개 · 파일 1개 = 1자리</small></span>
         <span class="stepper"><button type="button" id="fdec" aria-label="줄이기">−</button><b id="fval">${draft.files}</b><button type="button" id="finc" aria-label="늘리기">+</button></span></div>
       <div class="s-times" id="times"></div>
       <p class="hint">남은 자리가 파일 수보다 적으면 선택할 수 없습니다.</p>
@@ -169,9 +169,21 @@ async function submitBooking(e) {
   try {
     const key = await pinKey(sn, v("pin"));
     // 이미 등록된 학번이면 비밀번호 확인(열람권 생성), 처음이면 같은 저장에서 등록
+    // 이 기기에 이미 열람권이 있으면 다시 만들지 않음 (열람권은 수정 불가라 두 번째 예약이 실패하던 문제)
     let first = false;
-    try { await fb.setDoc(fb.doc(col.grants, `${me.uid}_${sn}`), { uid: me.uid, studentNo: sn, key, createdAt: Date.now() }); }
-    catch { first = true; }
+    const gRef = fb.doc(col.grants, `${me.uid}_${sn}`), g = await fb.getDoc(gRef).catch(() => null);
+    if (g && g.exists()) { if (g.data().key !== key) throw new Error("PIN"); }
+    else {
+      try { await fb.setDoc(gRef, { uid: me.uid, studentNo: sn, key, createdAt: Date.now() }); }
+      catch { first = true; }
+    }
+    // 1인 1일 최대 파일 수: 같은 날 이미 예약한 파일 수(취소·노쇼 제외)와 합산
+    let dayUsed = 0;
+    if (!first) {
+      const mine = await fb.getDocs(fb.query(col.req, fb.where("studentNo", "==", sn)));
+      dayUsed = mine.docs.map((d) => d.data()).filter((r) => r.date === draft.date && !["canceled", "noshow"].includes(r.status)).reduce((a, r) => a + (r.files || 0), 0);
+    }
+    if (dayUsed + draft.files > site.maxFiles) { const left = Math.max(0, site.maxFiles - dayUsed); throw Object.assign(new Error("DAYMAX"), { left, dayUsed }); }
     const id = newId(), now = Date.now(), slotId = `${draft.date}_${draft.time}`;
     await fb.runTransaction(db, async (tx) => {
       const cRef = fb.doc(col.counts, slotId), cSnap = await tx.get(cRef);
@@ -196,6 +208,8 @@ async function submitBooking(e) {
   } catch (err) {
     console.error(err);
     btn.disabled = false; btn.textContent = "예약 신청";
+    if (err.message === "DAYMAX") return toast(err.left ? `${dateLabel(draft.date)}에 이미 ${err.dayUsed}개를 예약했습니다. 하루 최대 ${site.maxFiles}개라 ${err.left}개까지만 더 예약할 수 있습니다.` : `${dateLabel(draft.date)}에는 이미 하루 최대 ${site.maxFiles}개를 모두 예약했습니다.`);
+    if (err.message === "PIN") return toast("비밀번호가 맞지 않습니다. 처음 예약할 때 정한 비밀번호를 입력해 주세요.");
     toast(err.message === "FULL" ? "방금 자리가 찼습니다. 다른 시간을 선택해 주세요." : "예약하지 못했습니다. 이미 등록된 학번이라면 처음 정한 비밀번호를 입력해 주세요.");
   }
 }
