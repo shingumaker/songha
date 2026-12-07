@@ -356,22 +356,47 @@ export function adminPage() {
       <div class="o-row" id="wk"><span class="o-muted">휴무 요일</span>${["일", "월", "화", "수", "목", "금", "토"].map((d, i) => `<label class="o-check"><input type="checkbox" value="${i}">${d}</label>`).join("")}</div>
       <div class="o-row"><span class="o-muted">휴무일(공휴일·행사·점검)</span><input type="date" id="cdIn"><button type="button" class="o-btn small" id="cdAdd">추가</button></div>
       <div class="o-row" id="cdList"></div>
+      <h2 style="margin-top:14px">예약 시간 제한 <small class="o-muted">특정 요일·날짜에 열지 않을 시간</small></h2>
+      <div class="o-row"><select id="tgKind"><option value="wd">매주 요일</option><option value="date">특정 날짜</option></select>
+        <select id="tgWd">${["일", "월", "화", "수", "목", "금", "토"].map((d, i) => `<option value="${i}">${d}요일</option>`).join("")}</select>
+        <input type="date" id="tgDate" hidden></div>
+      <div class="o-row" id="tgSlots"></div>
+      <div id="tgList" class="o-muted" style="margin-bottom:10px"></div>
       <div class="o-row"><button type="button" class="o-btn primary" id="schSave">일정 저장</button><span class="o-muted">저장하면 학생 예약 화면에 바로 반영됩니다. 이미 받은 예약은 바뀌지 않습니다.</span></div></section>
     <section class="o-card"><h2>운영자 관리</h2><div id="sl"></div>
       <form id="sf" class="o-row"><input name="email" type="email" required placeholder="구글 이메일"><input name="name" required placeholder="이름"><select name="role"><option value="manager">매니저(근로학생)</option><option value="admin">관리자</option></select><button class="o-btn primary">추가</button></form></section>
     <section class="o-card"><h2>학생 비밀번호 초기화</h2><form id="pf" class="o-row"><input name="sn" required placeholder="학번"><button class="o-btn">초기화</button></form></section>`);
   const q = (id) => document.getElementById(id);
   const range = () => all.filter((r) => (!q("d1").value || r.date >= q("d1").value) && (!q("d2").value || r.date <= q("d2").value));
-  let closed = [];
+  let closed = [], byWd = {}, byDate = {}, stCache = {};
+  const WD = ["일", "월", "화", "수", "목", "금", "토"];
+  const tgMap = () => q("tgKind").value === "wd" ? [byWd, q("tgWd").value] : [byDate, q("tgDate").value];
+  const drawTg = () => {
+    q("tgWd").hidden = q("tgKind").value !== "wd"; q("tgDate").hidden = q("tgKind").value === "wd";
+    const [m, k] = tgMap(), off = (k && m[k]) || [];
+    q("tgSlots").innerHTML = k ? C.SLOTS.map((t) => `<button type="button" class="o-chip ${off.includes(t) ? "on" : ""}" data-slot="${t}">${t}${off.includes(t) ? " 제한" : ""}</button>`).join("") : `<span class="o-muted">날짜를 고르세요</span>`;
+    const lines = [...Object.entries(byWd).filter(([, v]) => v.length).map(([k2, v]) => `매주 ${WD[k2]}요일: ${v.join(", ")}`),
+      ...Object.entries(byDate).filter(([d, v]) => v.length && d >= today()).sort().map(([d, v]) => `${dateLabel(d)}: ${v.join(", ")}`)];
+    q("tgList").innerHTML = lines.length ? "현재 제한 — " + lines.map(esc).join(" · ") : "제한된 시간 없음";
+  };
   const drawClosed = () => { q("cdList").innerHTML = closed.length ? closed.map((d) => `<button type="button" class="o-chip" data-cd="${d}">${dateLabel(d)} ×</button>`).join("") : `<span class="o-muted">지정된 휴무일 없음</span>`; };
   fb.getDoc(settingsRef).then((s) => {
-    const st = s.exists() ? s.data() : {};
+    const st = s.exists() ? s.data() : {}; stCache = st;
     q("cap").value = st.capacity || C.DEFAULT_CAPACITY_PER_HOUR;
     q("ahead").value = st.daysAhead || C.BOOKING_DAYS_AHEAD;
     const wk = st.closedWeekdays || C.CLOSED_WEEKDAYS;
     q("wk").querySelectorAll("input").forEach((c) => { c.checked = wk.includes(Number(c.value)); });
     closed = (st.closedDates || C.CLOSED_DATES).filter((d) => d >= today()).sort(); drawClosed();
+    byWd = st.closedSlotsByWeekday || {}; byDate = Object.fromEntries(Object.entries(st.closedSlotsByDate || {}).filter(([d]) => d >= today())); drawTg();
   });
+  q("tgKind").onchange = drawTg; q("tgWd").onchange = drawTg; q("tgDate").onchange = drawTg;
+  q("tgSlots").onclick = (e) => {
+    const b = e.target.closest("[data-slot]"); if (!b) return;
+    const [m, k] = tgMap(), t = b.dataset.slot, cur = m[k] || [];
+    m[k] = cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t].sort();
+    if (!m[k].length) delete m[k];
+    drawTg();
+  };
   q("cdAdd").onclick = () => { const v = q("cdIn").value; if (!v) return toast("날짜를 고르세요."); if (!closed.includes(v)) closed = [...closed, v].sort(); q("cdIn").value = ""; drawClosed(); };
   q("cdList").onclick = (e) => { const b = e.target.closest("[data-cd]"); if (b) { closed = closed.filter((d) => d !== b.dataset.cd); drawClosed(); } };
   const cap = () => Math.min(23, Math.max(1, Math.round(Number(q("cap").value)) || C.DEFAULT_CAPACITY_PER_HOUR));
@@ -379,7 +404,7 @@ export function adminPage() {
     const ahead = Math.round(Number(q("ahead").value));
     if (!(ahead >= 1 && ahead <= 60)) return toast("예약 가능 기간은 1~60일로 입력하세요.");
     const closedWeekdays = [...q("wk").querySelectorAll("input:checked")].map((c) => Number(c.value));
-    try { await fb.setDoc(settingsRef, { capacity: cap(), daysAhead: ahead, closedWeekdays, closedDates: closed }, { merge: true }); toast("예약 일정을 저장했습니다."); }
+    try { await fb.setDoc(settingsRef, { ...stCache, capacity: cap(), daysAhead: ahead, closedWeekdays, closedDates: closed, closedSlotsByWeekday: byWd, closedSlotsByDate: byDate }); toast("예약 일정을 저장했습니다."); }
     catch { toast("저장하지 못했습니다."); }
   };
   q("capSave").onclick = async () => { try { await fb.setDoc(settingsRef, { capacity: cap() }, { merge: true }); toast("저장했습니다."); } catch { toast("저장하지 못했습니다."); } };

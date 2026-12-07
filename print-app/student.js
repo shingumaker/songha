@@ -1,7 +1,7 @@
 // 학생 화면 (포스터 톤): 홈, 방문 예약, 내 현황판(본인 기록만), 다른 기기 조회, 수령·활용 사진·만족도
 import * as C from "./config.js";
 import {
-  db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotPast,
+  db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout
 } from "./common.js";
 
@@ -53,7 +53,7 @@ export function home() {
         <a class="s-tile" href="#/find"><b>다른 기기에서 조회</b><span>학번 + 비밀번호</span></a>
       </div>
       ${sec("이용 절차")}
-      ${STUDENT_STEPS.map((t, i) => `<div class="s-step"><span>STEP ${i + 1}</span><b>${t}</b></div>`).join("")}
+      <ol class="s-flow">${STUDENT_STEPS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>
       <div class="s-must"><span>필수</span><p>출력물 수령 후 <b>활용 사진</b>과 <b>만족도 조사</b>를<br>꼭 등록해 주세요.</p></div>
       ${C.KAKAO_CHANNEL_URL ? `<a class="s-btn kakao big" href="${esc(C.KAKAO_CHANNEL_URL)}" target="_blank" rel="noopener">카카오톡 채널로 문의하기</a>` : ""}
     </div>`, false);
@@ -63,10 +63,25 @@ export function home() {
 // ---------- 방문 예약 ----------
 const draft = { date: null, time: null, files: 1, cert: "" };
 export function booking() {
-  const dates = bookableDates();
+  let sched = {}, dates = bookableDates(), month = null;
   if (!draft.date || !dates.includes(draft.date)) draft.date = dates[0];
   draft.time = null;
   let counts = {}, cap = C.DEFAULT_CAPACITY_PER_HOUR;
+  // 달력: 예약 가능한 날만 누를 수 있음
+  const drawCal = () => {
+    const box = document.getElementById("dates"); if (!box) return;
+    if (!dates.length) { box.innerHTML = `<p class="hint">지금은 예약 가능한 날짜가 없습니다. 센터에 문의해 주세요.</p>`; return; }
+    const months = [...new Set(dates.map((d) => d.slice(0, 7)))];
+    if (!months.includes(month)) month = (draft.date || dates[0]).slice(0, 7);
+    const [y, m] = month.split("-").map(Number), first = new Date(y, m - 1, 1).getDay(), last = new Date(y, m, 0).getDate();
+    const mi = months.indexOf(month), pad = (n) => String(n).padStart(2, "0");
+    const cells = Array.from({ length: first }, () => "<span></span>").concat(Array.from({ length: last }, (_, i) => {
+      const ds = `${month}-${pad(i + 1)}`, ok = dates.includes(ds);
+      return `<button type="button" class="cday ${ds === draft.date ? "on" : ""}" ${ok ? `data-date="${ds}"` : "disabled"}>${i + 1}</button>`;
+    }));
+    box.innerHTML = `<div class="cal-head"><button type="button" data-mv="-1" ${mi > 0 ? "" : "disabled"} aria-label="이전 달">‹</button><b>${y}년 ${m}월</b><button type="button" data-mv="1" ${mi < months.length - 1 ? "" : "disabled"} aria-label="다음 달">›</button></div>
+      <div class="cal-grid">${["일", "월", "화", "수", "목", "금", "토"].map((w) => `<em>${w}</em>`).join("")}${cells.join("")}</div>`;
+  };
   shell(`
     <h1 class="s-h1 g">출력 예약 신청</h1>
     <p class="s-lead">방문할 날짜·시간과 파일 수를 예약하세요. <b>출력 요청서는 당일 센터에서</b> 작성합니다.</p>
@@ -78,11 +93,12 @@ export function booking() {
         ${CERTS.map((c) => `<button type="button" class="pill ${draft.cert === c ? "on" : ""}" data-cert="${c}">${c}</button>`).join("")}</div></fieldset>
 
       <h2 class="num"><i>2</i>방문 날짜 · 시간</h2>
-      <div class="s-dates" id="dates">${dates.map((d) => `<button type="button" class="dchip ${d === draft.date ? "on" : ""}" data-date="${d}">${dateLabel(d)}</button>`).join("")}</div>
+      <div class="s-cal" id="dates"></div>
+      <p class="s-pick" id="pick"></p>
       <div class="s-files"><span><b>출력할 파일 수</b><small>1인 최대 ${C.MAX_FILES_PER_BOOKING}개 · 파일 1개 = 1자리</small></span>
         <span class="stepper"><button type="button" id="fdec" aria-label="줄이기">−</button><b id="fval">${draft.files}</b><button type="button" id="finc" aria-label="늘리기">+</button></span></div>
       <div class="s-times" id="times"></div>
-      <p class="hint">점 하나가 파일 1개입니다. 남은 자리가 파일 수보다 적으면 선택할 수 없습니다.</p>
+      <p class="hint">남은 자리가 파일 수보다 적으면 선택할 수 없습니다.</p>
 
       <h2 class="num"><i>3</i>조회 비밀번호</h2>
       <label>숫자 4자리 * <small>처음 예약 시 등록, 이후 같은 비밀번호 사용</small>
@@ -97,12 +113,15 @@ export function booking() {
 
   const drawTimes = () => {
     document.getElementById("fval").textContent = draft.files;
-    document.getElementById("times").innerHTML = C.SLOTS.map((t) => {
+    const pk = document.getElementById("pick"); if (pk) pk.textContent = draft.date ? `${dateLabel(draft.date)} 예약 가능 시간` : "";
+    const sl = draft.date ? slotsFor(draft.date, sched) : [];
+    if (!sl.length) { document.getElementById("times").innerHTML = `<p class="hint">이 날은 예약 가능한 시간이 없습니다.</p>`; document.getElementById("sum").textContent = "날짜를 선택하세요"; return; }
+    if (draft.time && !sl.includes(draft.time)) draft.time = null;
+    document.getElementById("times").innerHTML = sl.map((t) => {
       const n = counts[`${draft.date}_${t}`] || 0, left = cap - n, dis = left < draft.files || slotPast(draft.date, t);
       if (dis && draft.time === t) draft.time = null;
-      const dots = Array.from({ length: cap }, (_, k) => `<i class="${k < n ? "f" : ""}"></i>`).join("");
       return `<button type="button" class="tchip ${draft.time === t ? "on" : ""}" data-time="${t}" ${dis ? "disabled" : ""}>
-        <b>${t}</b><span class="dots">${dots}</span><small>${slotPast(draft.date, t) ? "지남" : left <= 0 ? "마감" : `${left}개 가능`}</small></button>`;
+        <b>${t}</b><small>${slotPast(draft.date, t) ? "지남" : left <= 0 ? "마감" : `${left}개 가능`}</small></button>`;
     }).join("");
     document.getElementById("sum").textContent = draft.time ? `${dateLabel(draft.date)} ${draft.time} · 파일 ${draft.files}개` : "시간을 선택하세요";
   };
@@ -116,17 +135,19 @@ export function booking() {
   fb.getDoc(settingsRef).then((s) => {
     const st = s.exists() ? s.data() : {};
     if (st.capacity) cap = st.capacity;
-    const ds = bookableDates(st), box = document.getElementById("dates");
-    if (box) {
-      if (!ds.includes(draft.date)) { draft.date = ds[0]; draft.time = null; watch(); }
-      box.innerHTML = ds.length ? ds.map((d) => `<button type="button" class="dchip ${d === draft.date ? "on" : ""}" data-date="${d}">${dateLabel(d)}</button>`).join("")
-        : `<p class="hint">지금은 예약 가능한 날짜가 없습니다. 센터에 문의해 주세요.</p>`;
-    }
-    drawTimes();
+    sched = st; dates = bookableDates(st);
+    if (!dates.includes(draft.date)) { draft.date = dates[0]; draft.time = null; watch(); }
+    drawCal(); drawTimes();
   }).catch(() => {});
   const q = (id) => document.getElementById(id);
   q("certs").onclick = (e) => { const b = e.target.closest("[data-cert]"); if (!b) return; draft.cert = b.dataset.cert; q("certs").querySelectorAll(".pill").forEach((p) => p.classList.toggle("on", p === b)); };
-  q("dates").onclick = (e) => { const b = e.target.closest("[data-date]"); if (!b) return; draft.date = b.dataset.date; draft.time = null; q("dates").querySelectorAll(".dchip").forEach((p) => p.classList.toggle("on", p === b)); watch(); drawTimes(); };
+  drawCal();
+  q("dates").onclick = (e) => {
+    const mv = e.target.closest("[data-mv]");
+    if (mv) { const ms = [...new Set(dates.map((d) => d.slice(0, 7)))]; month = ms[ms.indexOf(month) + Number(mv.dataset.mv)] || month; return drawCal(); }
+    const b = e.target.closest("[data-date]"); if (!b) return;
+    draft.date = b.dataset.date; draft.time = null; drawCal(); watch(); drawTimes();
+  };
   q("times").onclick = (e) => { const b = e.target.closest("[data-time]"); if (!b || b.disabled) return; draft.time = b.dataset.time; drawTimes(); };
   q("fdec").onclick = () => { draft.files = Math.max(1, draft.files - 1); drawTimes(); };
   q("finc").onclick = () => { draft.files = Math.min(C.MAX_FILES_PER_BOOKING, draft.files + 1); drawTimes(); };

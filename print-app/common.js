@@ -80,6 +80,12 @@ export function fmtTime(ms) {
   const d = new Date(ms);
   return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+// 그 날짜에 운영하는 시간 (관리자 설정의 요일별·날짜별 제한 시간 제외)
+export function slotsFor(date, o = {}) {
+  const [y, m, d] = date.split("-").map(Number), wd = new Date(y, m - 1, d).getDay();
+  const off = [...((o.closedSlotsByWeekday || {})[wd] || []), ...((o.closedSlotsByDate || {})[date] || [])];
+  return C.SLOTS.filter((t) => !off.includes(t));
+}
 // o: 관리자 설정(printSettings/main) { daysAhead, closedWeekdays, closedDates } — 없으면 config.js 기본값
 export function bookableDates(o = {}) {
   const ahead = o.daysAhead ?? C.BOOKING_DAYS_AHEAD, wk = o.closedWeekdays ?? C.CLOSED_WEEKDAYS, cd = o.closedDates ?? C.CLOSED_DATES;
