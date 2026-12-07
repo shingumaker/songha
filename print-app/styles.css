@@ -54,6 +54,8 @@ button, input, select, textarea { font: inherit; }
 .s-must { display: flex; gap: 12px; align-items: center; background: #1F1F1F; color: #fff; border-radius: 14px; padding: 14px; font-size: 14px; margin-top: 12px; }
 .s-must span { flex: none; background: #FFC83D; color: #1F1F1F; border-radius: 999px; padding: 4px 12px; font-weight: 900; font-size: 13px; }
 .s-must b { color: #FFC83D; }
+.s-must p { margin: 0; flex: 1; min-width: 0; line-height: 1.55; word-break: keep-all; }
+.s-must b { white-space: nowrap; }
 .s-card { background: #fff; border: 2px solid #1F1F1F; border-radius: 16px; padding: 18px; display: grid; gap: 12px; margin-bottom: 14px; }
 .s-card.dash { border-style: dashed; border-color: #1F9D7F; } .s-card.dash.o { border-color: #FF7A1A; }
 .s-card h2 { margin: 0; font-size: 17px; font-weight: 900; }

@@ -54,7 +54,7 @@ export function home() {
       </div>
       ${sec("이용 절차")}
       ${STUDENT_STEPS.map((t, i) => `<div class="s-step"><span>STEP ${i + 1}</span><b>${t}</b></div>`).join("")}
-      <div class="s-must"><span>필수</span>출력물 수령 후 <b>활용 사진</b>과 <b>만족도 조사</b>를 꼭 등록해 주세요.</div>
+      <div class="s-must"><span>필수</span><p>출력물 수령 후 <b>활용 사진</b>과 <b>만족도 조사</b>를<br>꼭 등록해 주세요.</p></div>
       ${C.KAKAO_CHANNEL_URL ? `<a class="s-btn kakao big" href="${esc(C.KAKAO_CHANNEL_URL)}" target="_blank" rel="noopener">카카오톡 채널로 문의하기</a>` : ""}
     </div>`, false);
   fb.getDoc(settingsRef).then((s) => { const n = s.exists() && s.data().daysAhead; const el = document.getElementById("ahead"); if (n && el) el.textContent = n; }).catch(() => {});
