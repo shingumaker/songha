@@ -336,7 +336,7 @@ export function surveyPage() {
   shell(`<div class="o-head"><h1>만족도 조사</h1><div class="o-row"><input type="date" id="d1"> ~ <input type="date" id="d2"><button class="o-btn primary" id="sx">결과 엑셀 내려받기</button></div></div>
     <div class="o-kpis" id="sk"></div><div id="sc"></div>
     <section class="o-card"><h2>응답 목록</h2><div id="sl2"></div></section>
-    ${isAdmin() ? `<section class="o-card o-form"><h2>문항 수정 <small class="o-muted">별점(전체 만족도)은 고정 · 수정 후 새 응답부터 적용</small></h2><div id="qe"></div>
+    ${isAdmin() ? `<section class="o-card o-form"><h2>문항 수정 <small class="o-muted">별점(전체 만족도)은 맨 위 고정 · ▲▼로 순서 변경 · '문항 저장'을 눌러야 반영</small></h2><div id="qe"></div>
       <div class="o-row"><button type="button" class="o-btn" id="qadd">문항 추가</button><button type="button" class="o-btn ghost" id="qreset">기본 문항으로</button><button type="button" class="o-btn primary" id="qsave">문항 저장</button></div></section>` : ""}`);
   const q = (id) => document.getElementById(id);
   const ans = (r, qq) => r.survey?.answers?.[qq.id] ?? (qq.id === "again" ? r.survey?.again : qq.id === "comment" ? r.survey?.comment : "") ?? "";
@@ -364,7 +364,7 @@ export function surveyPage() {
     q("qe").innerHTML = qs.map((qq, i) => `<div class="o-qrow" data-i="${i}"><input data-k="label" value="${esc(qq.label)}" placeholder="질문">
       <select data-k="type">${Object.entries(SURVEY_TYPES).map(([v, l]) => `<option value="${v}" ${qq.type === v ? "selected" : ""}>${l}</option>`).join("")}</select>
       <input data-k="options" value="${esc((qq.options || []).join(", "))}" placeholder="${qq.type === "scale" ? "1점 · 5점 설명 (예: 매우 불만족, 매우 만족)" : "보기 (쉼표로 구분)"}" ${qq.type === "text" ? "hidden" : ""}>
-      <label class="o-check"><input type="checkbox" data-k="required" ${qq.required ? "checked" : ""}>필수</label><button type="button" class="o-btn small ghost" data-del="${i}">삭제</button></div>`).join("");
+      <label class="o-check"><input type="checkbox" data-k="required" ${qq.required ? "checked" : ""}>필수</label><span class="o-qmove"><button type="button" class="o-btn small" data-mv="${i}" data-d="-1" ${i === 0 ? "disabled" : ""} aria-label="위로">▲</button><button type="button" class="o-btn small" data-mv="${i}" data-d="1" ${i === qs.length - 1 ? "disabled" : ""} aria-label="아래로">▼</button></span><button type="button" class="o-btn small ghost" data-del="${i}">삭제</button></div>`).join("");
   };
   const readQe = () => [...document.querySelectorAll(".o-qrow")].map((el, i) => {
     const g = (k) => el.querySelector(`[data-k="${k}"]`);
@@ -374,6 +374,8 @@ export function surveyPage() {
   $app().onclick = (e) => {
     const u = e.target.closest("[data-usage]"); if (u) return previewUsage(u.dataset.usage);
     const d = e.target.closest("[data-del]"); if (d) { qs = readQe(); qs.splice(Number(d.dataset.del), 1); drawQe(); }
+    const mv = e.target.closest("[data-mv]");
+    if (mv) { qs = readQe(); const i = Number(mv.dataset.mv), j = i + Number(mv.dataset.d); if (j >= 0 && j < qs.length) { [qs[i], qs[j]] = [qs[j], qs[i]]; drawQe(); } }
   };
   $app().onchange = (e) => { if (e.target.dataset?.k === "type") { qs = readQe(); drawQe(); } };
   q("d1").onchange = (e) => { d1 = e.target.value; draw(); }; q("d2").onchange = (e) => { d2 = e.target.value; draw(); };
