@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>3D프린터 출력 예약 안내판 (A4)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+@page { size: A4; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #ccc; }
+.page { width: 210mm; height: 297mm; margin: 0 auto; background: #FFF4DE; color: #1F1F1F; font-family: "Noto Sans KR", sans-serif;
+  padding: 12mm 14mm 10mm; display: flex; flex-direction: column; gap: 5.8mm; overflow: hidden; position: relative; }
+@media print { html, body { background: none; } .page { margin: 0; } }
+.top { display: flex; justify-content: space-between; align-items: center; }
+.brand { display: flex; align-items: center; gap: 3mm; font-weight: 900; font-size: 13pt; }
+.logo { width: 11mm; height: 11mm; }
+.bubble { position: relative; background: #fff; border: 2px solid #1F1F1F; border-radius: 999px; padding: 1.6mm 5mm; font-size: 11.5pt; }
+.bubble::after { content: ""; position: absolute; left: 8mm; bottom: -2.2mm; width: 3.4mm; height: 3.4mm; background: #fff; border-right: 2px solid #1F1F1F; border-bottom: 2px solid #1F1F1F; transform: rotate(45deg); }
+.hero { display: grid; grid-template-columns: 1fr 74mm; gap: 7mm; align-items: center; }
+.sub { font-family: "Black Han Sans", sans-serif; font-size: 20pt; margin-bottom: 1mm; }
+.pop { font-family: "Black Han Sans", sans-serif; -webkit-text-stroke: 2px #1F1F1F; text-shadow: 1.4mm 1.6mm 0 #1F1F1F; line-height: 1.08; display: block; }
+.pop.y { color: #FFC83D; font-size: 56pt; } .pop.g { color: #1F9D7F; font-size: 46pt; margin-top: 1.5mm; }
+.n3 { font-size: 1.13em; }
+.qr { background: #fff; border: 2.5px solid #1F1F1F; border-radius: 6mm; box-shadow: 2mm 2mm 0 #1F1F1F; padding: 4mm 4mm 3mm; text-align: center; }
+.qr .code { width: 64mm; height: 64mm; margin: 0 auto; }
+.qr b { display: block; font-size: 13.5pt; font-weight: 900; margin-top: 1.5mm; }
+.qr small { display: block; font-size: 8.5pt; color: #5B5446; letter-spacing: -.1px; }
+.scan { display: inline-block; background: #FFC83D; border: 2px solid #1F1F1F; border-radius: 999px; padding: .6mm 4mm; font-weight: 900; font-size: 10.5pt; margin-bottom: 2mm; }
+.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; }
+.facts div { background: #fff; border: 2px solid #1F1F1F; border-radius: 4mm; padding: 2.6mm 3mm; }
+.facts dt { display: inline-block; background: #FFC83D; font-weight: 700; font-size: 9pt; padding: .3mm 2.4mm; margin-bottom: 1mm; }
+.facts dd { margin: 0; font-size: 10pt; line-height: 1.35; word-break: keep-all; } .facts dd b { font-family: "Black Han Sans", sans-serif; font-weight: 400; color: #1F9D7F; font-size: 14pt; }
+h2 { font-family: "Black Han Sans", sans-serif; font-weight: 400; font-size: 17pt; margin: 0 0 2.5mm; display: flex; align-items: center; gap: 3mm; }
+h2::after { content: ""; flex: 1; border-top: 2px dashed #1F1F1F; }
+.flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 2.4mm; }
+.flow li { background: #fff; border: 2px solid #1F1F1F; border-radius: 4mm; padding: 2.6mm 1.5mm 2.2mm; text-align: center; font-weight: 700; font-size: 10pt; line-height: 1.3; word-break: keep-all; position: relative; }
+.flow li i { display: grid; place-items: center; width: 7.5mm; height: 7.5mm; margin: 0 auto 1.4mm; border-radius: 50%; background: #1F9D7F; color: #fff; font-style: normal; font-family: "Black Han Sans", sans-serif; font-size: 12pt; }
+.flow li small { display: block; font-weight: 400; font-size: 8pt; color: #5B5446; margin-top: .6mm; }
+.flow li.must { background: #FFE7A6; }
+.rules { display: grid; grid-template-columns: 1fr 1fr; gap: 2.6mm; }
+.rule { display: flex; gap: 3mm; align-items: flex-start; background: #fff; border: 2px solid #1F1F1F; border-radius: 4mm; padding: 3mm 3.5mm; font-size: 10.5pt; line-height: 1.45; word-break: keep-all; }
+.rule .ic { flex: none; width: 9mm; height: 9mm; border-radius: 3mm; display: grid; place-items: center; font-size: 15pt; background: #E3F4EE; border: 2px solid #1F1F1F; }
+.rule b { color: #157F66; } .rule.warn { background: #1F1F1F; color: #fff; } .rule.warn b { color: #FFC83D; } .rule.warn .ic { background: #FF7A1A; border-color: #fff; }
+.foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; border-top: 2px solid #1F1F1F; padding-top: 3mm; font-size: 10pt; }
+.foot b { font-weight: 900; } .kakao { background: #FEE500; border: 2px solid #1F1F1F; border-radius: 999px; padding: .8mm 4mm; font-weight: 900; }
+</style></head><body>
+<div class="page">
+  <div class="top"><div class="brand"><svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><rect x="3" y="3" width="94" height="94" rx="26" fill="#8CC63F"/><path d="M14 14Q50 40 86 14Q60 50 86 86Q50 60 14 86Q40 50 14 14z" fill="#fff"/><circle cx="50" cy="22" r="6" fill="#8CC63F"/><text x="50" y="50" text-anchor="middle" font-size="15" font-weight="700" fill="#1F1F1F">新</text><text x="50" y="68" text-anchor="middle" font-size="15" font-weight="700" fill="#1F1F1F">丘</text></svg>신구대학교 창의융합혁신센터</div><span class="bubble">신구대학교 · <b>메이커스페이스</b></span></div>
+
+  <div class="hero">
+    <div><div class="sub">신구대학교 메이커스페이스</div>
+      <span class="pop y"><span class="n3">3</span>D프린터</span><span class="pop g">출력 예약하기</span>
+      <p style="margin:5mm 0 0;font-size:12pt;line-height:1.55;word-break:keep-all">휴대폰으로 <b>방문 날짜·시간·파일 수</b>를 예약하고<br>예약한 시간에 3D프린팅룸으로 오세요. <b>회원가입 없이</b> 바로 예약됩니다.</p></div>
+    <div class="qr"><span class="scan">📱 카메라로 찍어 주세요</span><div class="code"><svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 370 370" class="segno"><g transform="scale(10)"><path fill="#fff" d="M0 0h37v37h-37z"/><path class="qrline" stroke="#1f1f1f" d="M2 2.5h7m2 0h1m1 0h1m5 0h1m1 0h5m2 0h7m-33 1h1m5 0h1m1 0h2m1 0h1m1 0h1m1 0h2m1 0h1m1 0h2m1 0h2m1 0h1m5 0h1m-33 1h1m1 0h3m1 0h1m1 0h1m1 0h2m3 0h3m2 0h1m2 0h2m1 0h1m1 0h3m1 0h1m-33 1h1m1 0h3m1 0h1m2 0h1m3 0h1m1 0h1m3 0h1m2 0h1m1 0h1m1 0h1m1 0h3m1 0h1m-33 1h1m1 0h3m1 0h1m5 0h1m1 0h1m1 0h2m2 0h1m3 0h1m1 0h1m1 0h3m1 0h1m-33 1h1m5 0h1m3 0h1m1 0h1m1 0h1m3 0h2m6 0h1m5 0h1m-33 1h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7m-22 1h1m1 0h2m1 0h2m2 0h1m1 0h1m-22 1h3m1 0h2m4 0h1m1 0h5m1 0h1m1 0h2m7 0h2m-31 1h1m1 0h3m1 0h4m2 0h2m3 0h4m1 0h1m2 0h2m1 0h2m1 0h1m-33 1h3m2 0h3m2 0h1m1 0h3m2 0h1m4 0h2m2 0h4m1 0h2m-33 1h1m1 0h2m4 0h4m2 0h1m3 0h2m3 0h3m1 0h1m1 0h1m1 0h2m-32 1h2m2 0h2m1 0h1m1 0h4m4 0h2m2 0h2m1 0h1m2 0h2m-30 1h1m6 0h1m1 0h1m3 0h1m4 0h1m1 0h2m2 0h2m1 0h1m1 0h3m-29 1h4m1 0h5m1 0h3m2 0h1m4 0h1m1 0h4m-29 1h1m3 0h1m5 0h1m1 0h1m2 0h2m3 0h2m2 0h3m1 0h2m-29 1h8m3 0h2m3 0h1m1 0h2m1 0h1m1 0h2m1 0h3m-27 1h2m1 0h2m2 0h3m1 0h3m2 0h2m1 0h2m1 0h1m1 0h2m2 0h1m-32 1h1m1 0h1m2 0h1m5 0h1m2 0h3m3 0h2m4 0h2m1 0h2m-30 1h1m1 0h1m3 0h1m5 0h3m1 0h3m2 0h1m2 0h1m1 0h1m3 0h1m-33 1h1m2 0h1m2 0h3m5 0h1m1 0h1m1 0h6m1 0h1m3 0h3m-32 1h2m1 0h1m3 0h2m4 0h2m2 0h1m1 0h3m1 0h1m2 0h1m2 0h1m2 0h1m-31 1h2m2 0h2m2 0h1m2 0h1m1 0h1m1 0h2m1 0h2m1 0h1m2 0h2m1 0h4m-32 1h1m1 0h2m3 0h3m3 0h1m1 0h1m2 0h1m3 0h2m1 0h2m1 0h1m2 0h1m-33 1h1m1 0h2m1 0h2m1 0h1m5 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h6m2 0h1m-25 1h2m2 0h1m1 0h1m1 0h1m2 0h1m1 0h1m1 0h2m3 0h2m1 0h1m-32 1h7m2 0h2m3 0h2m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m-29 1h1m5 0h1m1 0h1m1 0h1m2 0h5m3 0h1m1 0h2m3 0h4m-32 1h1m1 0h3m1 0h1m3 0h2m4 0h1m1 0h1m2 0h8m1 0h2m-32 1h1m1 0h3m1 0h1m1 0h2m1 0h1m2 0h2m1 0h2m1 0h1m1 0h1m4 0h1m1 0h1m1 0h2m-33 1h1m1 0h3m1 0h1m1 0h3m2 0h2m2 0h2m1 0h3m3 0h2m2 0h1m-31 1h1m5 0h1m1 0h2m1 0h6m3 0h1m3 0h2m1 0h3m2 0h1m-33 1h7m3 0h6m3 0h3m1 0h1m1 0h2m1 0h1m1 0h1"/></g></svg>
+</div><b>QR 찍고 바로 예약</b><small>shingu-3dprint-print-app.vercel.app</small></div>
+  </div>
+
+  <dl class="facts" style="margin:0">
+    <div><dt>운영시간</dt><dd><b>평일 09–18시</b></dd></div>
+    <div><dt>보유장비</dt><dd>메이커봇 <b>23대</b></dd></div>
+    <div><dt>예약가능</dt><dd>오늘부터 <b>14일</b> 이내</dd></div>
+    <div><dt>1인 하루</dt><dd>파일 최대 <b>5개</b></dd></div>
+  </dl>
+
+  <section><h2>이용 절차</h2>
+    <ol class="flow">
+      <li><i>1</i>방문 예약<small>QR로 접속</small></li>
+      <li><i>2</i>현장 요청서 작성<small>예약 당일 센터</small></li>
+      <li><i>3</i>출력<small>운영자가 진행</small></li>
+      <li><i>4</i>수령 완료<small>앱에서 확인</small></li>
+      <li class="must"><i>5</i>활용 사진 등록<small>필수</small></li>
+      <li class="must"><i>6</i>만족도 조사<small>필수</small></li>
+    </ol></section>
+
+  <section><h2>꼭 지켜 주세요</h2>
+    <div class="rules">
+      <div class="rule"><span class="ic">💾</span><div>출력 파일을 <b>STL 파일로 변환</b>하여 <b>USB</b>에 담아 오세요.</div></div>
+      <div class="rule"><span class="ic">📂</span><div>1인 <b>하루 최대 5개</b> 파일까지 예약할 수 있습니다. (파일 1개 = 프린터 1대)</div></div>
+      <div class="rule"><span class="ic">⏰</span><div>예약 취소는 <b>예약 시각 10분 후까지</b>만 가능합니다.</div></div>
+      <div class="rule"><span class="ic">🚫</span><div>예약 시각 <b>30분</b>이 지나도록 오지 않으면 <b>노쇼</b>로 처리됩니다.</div></div>
+      <div class="rule"><span class="ic">❓</span><div>출력이 될지 궁금하면 앱 <b>Q&amp;A</b>에 STL을 올려 <b>출력 가능 여부</b>를 먼저 확인하세요.</div></div>
+      <div class="rule warn"><span class="ic">⚠️</span><div><b>출력 설정 확인 후</b> 출력을 진행합니다.<br>출력 오류로 <b>압출기 고장이 잦습니다.</b></div></div>
+    </div></section>
+
+  <div class="foot"><span><b>장소</b> 미래창의관 지하 1층 3D프린팅룸</span><span><b>문의</b> 031-740-1241</span><span class="kakao">카카오톡 채널 1:1 문의</span></div>
+</div>
+</body></html>
