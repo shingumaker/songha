@@ -204,7 +204,7 @@ export const noticeOf = (st = {}) => (typeof st.notice === "string" && st.notice
 // 관리 화면에서 바꾸는 운영 값 (printSettings/main). 없으면 config.js 기본값
 export const MAX_FILES_LIMIT = 5; // 보안 규칙상 1인 최대 5개
 export const site = {
-  maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, materials: [...C.MATERIALS], purposes: [...C.PURPOSES],
+  maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, cancelMinutes: C.CANCEL_MINUTES, materials: [...C.MATERIALS], purposes: [...C.PURPOSES],
   location: C.LOCATION, contact: C.CONTACT, hours: C.HOURS_TEXT, kakaoUrl: C.KAKAO_CHANNEL_URL
 };
 const strList = (v) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : null);
@@ -212,9 +212,19 @@ export function applySite(st = {}) {
   const n = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
   site.maxFiles = n(st.maxFiles, 1, MAX_FILES_LIMIT) ?? C.MAX_FILES_PER_BOOKING;
   site.noShowMinutes = n(st.noShowMinutes, 5, 180) ?? C.NO_SHOW_MINUTES;
+  site.cancelMinutes = n(st.cancelMinutes, 0, 180) ?? C.CANCEL_MINUTES;
+  if (site.cancelMinutes > site.noShowMinutes) site.cancelMinutes = site.noShowMinutes;
   site.materials = strList(st.materials)?.length ? strList(st.materials) : [...C.MATERIALS];
   site.purposes = strList(st.purposes)?.length ? strList(st.purposes) : [...C.PURPOSES];
   const t = (v, d) => (typeof v === "string" && v.trim() ? v.trim() : d);
   site.location = t(st.location, C.LOCATION); site.contact = t(st.contact, C.CONTACT); site.hours = t(st.hours, C.HOURS_TEXT);
   site.kakaoUrl = typeof st.kakaoUrl === "string" ? (/^https:\/\//.test(st.kakaoUrl.trim()) ? st.kakaoUrl.trim() : "") : C.KAKAO_CHANNEL_URL;
 }
+
+// 예약 시각 + N분 (현지 시각)
+export function slotAt(r, plusMin = 0) {
+  const [y, m, d] = r.date.split("-").map(Number);
+  return new Date(y, m - 1, d, Number(r.time.slice(0, 2)), (Number(r.time.slice(3, 5)) || 0) + plusMin);
+}
+export const canCancel = (r) => r.status === "booked" && new Date() < slotAt(r, site.cancelMinutes);
+export const noShowDue = (r) => r.status === "booked" && new Date() >= slotAt(r, site.noShowMinutes);

@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
-  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site
+  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site, canCancel
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -100,7 +100,7 @@ export function booking() {
       <div class="s-files"><span><b>출력할 파일 수</b><small>1인 하루 최대 ${site.maxFiles}개 · 파일 1개 = 1자리</small></span>
         <span class="stepper"><button type="button" id="fdec" aria-label="줄이기">−</button><b id="fval">${draft.files}</b><button type="button" id="finc" aria-label="늘리기">+</button></span></div>
       <div class="s-times" id="times"></div>
-      <p class="hint">남은 자리가 파일 수보다 적으면 선택할 수 없습니다.</p>
+      <p class="hint">남은 자리가 파일 수보다 적으면 선택할 수 없습니다.<br>취소는 예약 시각 <b>${site.cancelMinutes}분 후</b>까지 가능하며, <b>${site.noShowMinutes}분</b>이 지나도록 방문하지 않으면 노쇼로 처리됩니다.</p>
 
       <h2 class="num"><i>3</i>조회 비밀번호</h2>
       <label>숫자 4자리 * <small>처음 예약 시 등록, 이후 같은 비밀번호 사용</small>
@@ -279,7 +279,9 @@ async function detail(r) {
   }).join("")}</ol>`;
   const done = photos.filter((p) => p.kind === "done"), usage = photos.filter((p) => p.kind === "usage");
   let act = "";
-  if (r.status === "booked") act = `<button class="s-btn danger" data-a="cancel">예약 취소</button>`;
+  if (r.status === "booked") act = canCancel(r)
+    ? `<button class="s-btn danger" data-a="cancel">예약 취소</button><p class="hint">예약 시각 ${site.cancelMinutes}분 후까지 취소할 수 있습니다.</p>`
+    : `<p class="hint">취소 가능 시간(예약 시각 ${site.cancelMinutes}분 후)이 지났습니다. 예약 시각 ${site.noShowMinutes}분이 지나도록 방문하지 않으면 <b>노쇼</b>로 처리됩니다.</p>`;
   if (r.status === "done") act = `<button class="s-btn yellow big" data-a="receive">출력물 받았어요 (수령 확인)</button>`;
   if (r.status === "received") act = `<form class="s-card dash" id="uf"><h2>5단계 · 활용 사진 등록</h2>
     <p class="warn"><b>출력물만</b> 나오게 찍어 주세요. 얼굴, 학생증, 다른 사람이 찍히지 않게 해 주세요.</p>
@@ -335,6 +337,7 @@ function bindDetail(r) {
       try {
         if (b.dataset.a === "receive") await fb.writeBatch(db).update(ref, { status: "received", receivedAt: Date.now(), updatedAt: Date.now(), history: hist("received") }).commit();
         if (b.dataset.a === "cancel") {
+          if (!canCancel(r)) return toast(`예약 시각 ${site.cancelMinutes}분이 지나 취소할 수 없습니다.`);
           if (!confirm("예약을 취소할까요?")) return;
           await fb.runTransaction(db, async (tx) => {
             const cRef = fb.doc(col.counts, r.slotId), c = await tx.get(cRef);

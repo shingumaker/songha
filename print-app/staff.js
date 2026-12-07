@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
   toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
-  newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob
+  newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, noShowDue, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -84,8 +84,25 @@ export function login() {
 }
 
 // ---------- 공통 데이터 구독 ----------
+// 노쇼 자동 처리: 예약 시각 + 기준 분이 지나도록 '방문 예약' 상태면 노쇼로 바꿈 (운영자 화면이 열려 있을 때 1분마다 확인)
+const autoNoShowBusy = new Set();
+async function autoNoShow(list) {
+  const due = list.filter((r) => noShowDue(r) && !autoNoShowBusy.has(r.id));
+  if (!due.length) return;
+  due.forEach((r) => autoNoShowBusy.add(r.id));
+  try {
+    const b = fb.writeBatch(db);
+    due.slice(0, 400).forEach((r) => b.update(fb.doc(col.req, r.id), { status: "noshow", updatedAt: Date.now(),
+      history: fb.arrayUnion({ status: "noshow", at: Date.now(), by: actor(), memo: `자동 처리(예약 ${site.noShowMinutes}분 경과)` }) }));
+    await b.commit();
+  } catch (e) { console.error(e); }
+  finally { due.forEach((r) => autoNoShowBusy.delete(r.id)); }
+}
 function watchAll(cb) {
-  unsubs.push(fb.onSnapshot(fb.query(col.req, fb.orderBy("createdAt", "desc")), (s) => cb(s.docs.map((d) => d.data())), () => toast("목록을 불러오지 못했습니다.")));
+  let last = [];
+  const t = setInterval(() => autoNoShow(last), 60000);
+  unsubs.push(() => clearInterval(t));
+  unsubs.push(fb.onSnapshot(fb.query(col.req, fb.orderBy("createdAt", "desc")), (s) => { last = s.docs.map((d) => d.data()); autoNoShow(last); cb(last); }, () => toast("목록을 불러오지 못했습니다.")));
 }
 function watchPrinters(cb) {
   unsubs.push(fb.onSnapshot(col.printers, (s) => {
@@ -603,7 +620,8 @@ export function adminPage() {
     <section class="o-card o-form"><h2>운영 값 · 목록 · 안내 문구 <small class="o-muted">저장하면 학생·운영자 화면에 바로 적용 (새로고침 시)</small></h2>
       <div class="o-sgrid">
         <label>1인 1일 최대 파일 수 (1~${MAX_FILES_LIMIT})<input type="number" id="sMax" min="1" max="${MAX_FILES_LIMIT}"></label>
-        <label>노쇼 처리 기준 (예약 후 몇 분)<input type="number" id="sNs" min="5" max="180"></label>
+        <label>예약 취소 가능 시간 (예약 시각 후 몇 분까지)<input type="number" id="sCancel" min="0" max="180"></label>
+        <label>노쇼 자동 처리 기준 (예약 시각 후 몇 분)<input type="number" id="sNs" min="5" max="180"></label>
         <label>운영시간 문구<input id="sHours" maxlength="40" placeholder="평일 09:00 – 18:00"></label>
         <label>장소<input id="sLoc" maxlength="60"></label>
         <label>문의처<input id="sCon" maxlength="60"></label>
@@ -679,19 +697,21 @@ export function adminPage() {
     catch { toast("저장하지 못했습니다."); }
   };
   const fillSite = (x = site) => {
-    q("sMax").value = x.maxFiles; q("sNs").value = x.noShowMinutes; q("sHours").value = x.hours; q("sLoc").value = x.location; q("sCon").value = x.contact;
+    q("sMax").value = x.maxFiles; q("sNs").value = x.noShowMinutes; q("sCancel").value = x.cancelMinutes; q("sHours").value = x.hours; q("sLoc").value = x.location; q("sCon").value = x.contact;
     q("sKakao").value = x.kakaoUrl || ""; q("sMat").value = x.materials.join("\n"); q("sPur").value = x.purposes.join("\n");
   };
-  q("sReset").onclick = () => { fillSite({ maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, hours: C.HOURS_TEXT, location: C.LOCATION, contact: C.CONTACT, kakaoUrl: C.KAKAO_CHANNEL_URL, materials: C.MATERIALS, purposes: C.PURPOSES }); toast("기본값을 채웠습니다. 저장해야 적용됩니다."); };
+  q("sReset").onclick = () => { fillSite({ maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, cancelMinutes: C.CANCEL_MINUTES, hours: C.HOURS_TEXT, location: C.LOCATION, contact: C.CONTACT, kakaoUrl: C.KAKAO_CHANNEL_URL, materials: C.MATERIALS, purposes: C.PURPOSES }); toast("기본값을 채웠습니다. 저장해야 적용됩니다."); };
   q("sSave").onclick = async () => {
     const maxFiles = Math.round(Number(q("sMax").value)), noShowMinutes = Math.round(Number(q("sNs").value));
     if (!(maxFiles >= 1 && maxFiles <= MAX_FILES_LIMIT)) return toast(`1인 1일 최대 파일 수는 1~${MAX_FILES_LIMIT}개입니다.`);
     if (!(noShowMinutes >= 5 && noShowMinutes <= 180)) return toast("노쇼 기준은 5~180분으로 입력하세요.");
+    const cancelMinutes = Math.round(Number(q("sCancel").value));
+    if (!(cancelMinutes >= 0 && cancelMinutes <= noShowMinutes)) return toast("취소 가능 시간은 0분 이상, 노쇼 기준 이하로 입력하세요.");
     const lines = (id) => [...new Set(q(id).value.split("\n").map((x) => x.trim()).filter(Boolean))].slice(0, 30);
     const materials = lines("sMat"), purposes = lines("sPur"), kakaoUrl = q("sKakao").value.trim();
     if (!materials.length || !purposes.length) return toast("재료와 사용 목적은 1개 이상 입력하세요.");
     if (kakaoUrl && !/^https:\/\//.test(kakaoUrl)) return toast("카카오톡 주소는 https:// 로 시작해야 합니다.");
-    const v = { maxFiles, noShowMinutes, materials, purposes, hours: q("sHours").value.trim() || C.HOURS_TEXT, location: q("sLoc").value.trim() || C.LOCATION, contact: q("sCon").value.trim() || C.CONTACT, kakaoUrl };
+    const v = { maxFiles, noShowMinutes, cancelMinutes, materials, purposes, hours: q("sHours").value.trim() || C.HOURS_TEXT, location: q("sLoc").value.trim() || C.LOCATION, contact: q("sCon").value.trim() || C.CONTACT, kakaoUrl };
     try { await fb.setDoc(settingsRef, { ...stCache, capacity: stCache.capacity || C.DEFAULT_CAPACITY_PER_HOUR, ...v }); Object.assign(stCache, v); applySite(stCache); fillSite(); toast("운영 값을 저장했습니다."); }
     catch { toast("저장하지 못했습니다."); }
   };

@@ -55,6 +55,8 @@ export const DEFAULT_CAPACITY_PER_HOUR = 10;
 export const MAX_FILES_PER_BOOKING = 5;
 // 예약 시간 이후 몇 분이 지나면 노쇼 처리 가능
 export const NO_SHOW_MINUTES = 30;
+// 학생이 예약을 취소할 수 있는 마지막 시점 (예약 시각 + N분)
+export const CANCEL_MINUTES = 10;
 
 // 오늘부터 며칠 뒤까지 예약을 받을지
 export const BOOKING_DAYS_AHEAD = 14;
