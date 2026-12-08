@@ -1,7 +1,7 @@
 // 공통: Firebase, 로그인 상태, 유틸
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
-  getFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot,
+  getFirestore, initializeFirestore, collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot,
   writeBatch, runTransaction, deleteDoc, arrayUnion, arrayRemove, deleteField
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
@@ -11,7 +11,9 @@ import * as C from "./config.js";
 
 export const fb = { collection, doc, getDoc, getDocs, setDoc, query, where, orderBy, onSnapshot, writeBatch, runTransaction, deleteDoc, arrayUnion, arrayRemove, deleteField, signInWithPopup, GoogleAuthProvider, signOut };
 const app = initializeApp(C.firebaseConfig);
-export const db = getFirestore(app);
+// 카카오톡·네이버·인스타그램 등 앱 안 브라우저는 실시간 연결이 멈추는 경우가 있어 롱 폴링 사용
+const IN_APP = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\/|; wv\)/i.test(navigator.userAgent);
+export const db = IN_APP ? initializeFirestore(app, { experimentalForceLongPolling: true }) : getFirestore(app);
 export const auth = getAuth(app);
 export const col = {
   req: collection(db, "printRequests"), counts: collection(db, "printCounts"), students: collection(db, "printStudents"),

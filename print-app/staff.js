@@ -65,6 +65,12 @@ function makeShots(maxFn) {
   };
 }
 const badge = (s) => `<span class="o-badge ob-${s}">${STATUS[s]?.label || s}</span>`;
+// 휴대폰 화면: 예약 목록을 한눈에 보는 짧은 카드로
+const isNarrow = () => window.matchMedia("(max-width: 640px)").matches;
+const mCard = (r, { head, sub, extra = "", actions = "" }) => `<div class="m-item">
+  <div class="m-top"><b>${head}</b>${badge(r.status)}</div>
+  <div class="m-mid"><b>${esc(r.name)}</b> <span>${esc(r.studentNo)}</span> · 파일 ${Number(r.files) || 0}개 · 자격증 ${esc(r.cert || "-")}</div>
+  ${sub ? `<div class="m-sub">${sub}</div>` : ""}${extra}${actions.trim() ? `<div class="m-act">${actions}</div>` : ""}</div>`;
 const hist = (status, memo = "") => fb.arrayUnion({ status, at: Date.now(), by: actor(), memo });
 
 // ---------- 로그인 ----------
@@ -87,7 +93,7 @@ export function login() {
 // 노쇼 자동 처리: 예약 시각 + 기준 분이 지나도록 '방문 예약' 상태면 노쇼로 바꿈 (운영자 화면이 열려 있을 때 1분마다 확인)
 const autoNoShowBusy = new Set();
 async function autoNoShow(list) {
-  const due = list.filter((r) => noShowDue(r) && !autoNoShowBusy.has(r.id));
+  const due = list.filter((r) => r.date && r.time && noShowDue(r) && !autoNoShowBusy.has(r.id));
   if (!due.length) return;
   due.forEach((r) => autoNoShowBusy.add(r.id));
   try {
@@ -98,11 +104,22 @@ async function autoNoShow(list) {
   } catch (e) { console.error(e); }
   finally { due.forEach((r) => autoNoShowBusy.delete(r.id)); }
 }
+// 목록이 오래 안 오면(카카오톡 등 앱 안 브라우저) 안내
+function slowBanner() {
+  if (document.getElementById("slowBox")) return;
+  const inApp = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent), kakao = /KAKAOTALK/i.test(navigator.userAgent);
+  const box = document.createElement("div"); box.id = "slowBox"; box.className = "o-alert o-slow";
+  box.innerHTML = `목록을 불러오는 데 시간이 걸리고 있습니다. ${inApp ? "카카오톡 등 <b>앱 안 브라우저</b>에서는 잘 안 될 수 있어요." : "네트워크를 확인해 주세요."}
+    <div class="o-row">${kakao ? `<a class="o-btn small primary" href="kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}">기본 브라우저로 열기</a>` : ""}<button type="button" class="o-btn small" onclick="location.reload()">새로고침</button></div>`;
+  document.querySelector(".ops main")?.prepend(box);
+}
 function watchAll(cb) {
-  let last = [];
+  let last = [], got = false;
+  const slow = setTimeout(() => { if (!got) slowBanner(); }, 8000);
+  unsubs.push(() => clearTimeout(slow));
   const t = setInterval(() => autoNoShow(last), 60000);
   unsubs.push(() => clearInterval(t));
-  unsubs.push(fb.onSnapshot(fb.query(col.req, fb.orderBy("createdAt", "desc")), (s) => { last = s.docs.map((d) => d.data()); autoNoShow(last); cb(last); }, () => toast("목록을 불러오지 못했습니다.")));
+  unsubs.push(fb.onSnapshot(fb.query(col.req, fb.orderBy("createdAt", "desc")), (s) => { got = true; document.getElementById("slowBox")?.remove(); last = s.docs.map((d) => d.data()); autoNoShow(last).catch(() => {}); cb(last); }, () => toast("목록을 불러오지 못했습니다.")));
 }
 function watchPrinters(cb) {
   unsubs.push(fb.onSnapshot(col.printers, (s) => {
@@ -133,7 +150,14 @@ export function console_() {
     const ok = printers.filter((p) => p.status === "ok").length;
     document.getElementById("pr").textContent = printers.length ? `사용 가능 프린터 ${ok}/${C.PRINTERS.length}` : "";
     // 비고 입력 중에는 표를 다시 그리지 않음 (입력 내용 보존)
-    if (!document.activeElement?.dataset?.note) document.getElementById("t").innerHTML = td.length ? `<table class="o-table"><thead><tr><th>시간</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>상태</th><th>비고</th><th></th></tr></thead><tbody>
+    const acts = (r) => `${r.status === "booked" ? `<button class="o-btn small primary" data-onsite="${r.id}">방문·요청서 작성</button><button class="o-btn small" data-noshow="${r.id}">노쇼</button>` : ""}
+      ${["onsite", "printing"].includes(r.status) ? `<a class="o-btn small primary" href="#/staff/record/${esc(r.id)}">이용기록 입력</a>` : ""}
+      ${r.status === "done" ? `<button class="o-btn small" data-recv="${r.id}">수령 처리</button>` : ""}
+      ${PHOTO_ADD_STATUS.includes(r.status) ? `<a class="o-btn small" href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}`;
+    const noteIn = (r) => `<input class="o-note" data-note="${esc(r.id)}" value="${esc(noteOf(r))}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고">`;
+    if (document.activeElement?.dataset?.note) { /* 비고 입력 중: 다시 그리지 않음 */ }
+    else if (isNarrow()) document.getElementById("t").innerHTML = td.length ? `<div class="m-list">${td.map((r) => mCard(r, { head: esc(r.time), extra: `<div class="m-note">${noteIn(r)}</div>`, actions: acts(r) })).join("")}</div>` : `<p class="o-muted">오늘 예약이 없습니다.</p>`;
+    else document.getElementById("t").innerHTML = td.length ? `<table class="o-table"><thead><tr><th>시간</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>상태</th><th>비고</th><th></th></tr></thead><tbody>
       ${td.map((r) => `<tr><td>${esc(r.time)}</td><td>${esc(r.studentNo)}</td><td>${esc(r.name)}</td><td>${esc(r.cert)}</td><td>${r.files}</td><td>${badge(r.status)}</td>
       <td><input class="o-note" data-note="${esc(r.id)}" value="${esc(noteOf(r))}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고"></td>
       <td class="o-actions">${r.status === "booked" ? `<button class="o-btn small primary" data-onsite="${r.id}">방문·요청서 작성</button><button class="o-btn small" data-noshow="${r.id}">노쇼</button>` : ""}
@@ -595,8 +619,15 @@ export function board() {
     const keys = ["all", ...Object.keys(STATUS)];
     document.getElementById("tabs").innerHTML = keys.map((k) => `<button class="o-chip ${st === k ? "on" : ""}" data-s="${k}">${k === "all" ? "전체" : STATUS[k].label} ${k === "all" ? all.length : all.filter((r) => r.status === k).length}</button>`).join("");
     const rows = all.filter((r) => (st === "all" || r.status === st) && (!q || [r.studentNo, r.name, r.record?.title].join(" ").includes(q)));
+    const bActs = (r) => `${r.usagePhotoCount ? `<button type="button" class="o-btn small" data-usage="${esc(r.id)}">활용 사진</button>` : ""}${["onsite", "printing", "done"].includes(r.status) ? `<a class="o-btn small primary" href="#/staff/record/${esc(r.id)}">기록</a>` : ""}${PHOTO_ADD_STATUS.includes(r.status) ? `<a class="o-btn small" href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}`;
+    if (isNarrow()) {
+      document.getElementById("tb").innerHTML = rows.length ? `<div class="m-list">${rows.map((r) => mCard(r, { head: `${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}`,
+        sub: [r.record?.printers?.length ? r.record.printers.map((n) => n + "번").join(", ") : "", esc(r.record?.title || ""), r.survey ? "★" + r.survey.rating : ""].filter(Boolean).join(" · "), actions: bActs(r) })).join("")}</div>`
+        : `<p class="o-muted">기록이 없습니다.</p>`;
+      return;
+    }
     document.getElementById("tb").innerHTML = `<table class="o-table"><thead><tr><th>예약</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>장비</th><th>출력물</th><th>상태</th><th>만족도</th><th></th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td>${dateLabel(r.date)} ${esc(r.time)}</td><td>${esc(r.studentNo)}</td><td>${esc(r.name)}</td><td>${esc(r.cert)}</td><td>${r.files}</td>
+      ${rows.map((r) => `<tr><td>${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}</td><td>${esc(r.studentNo)}</td><td>${esc(r.name)}</td><td>${esc(r.cert)}</td><td>${r.files}</td>
       <td>${esc((r.record?.printers || []).map((n) => n + "번").join(", "))}</td><td>${esc(r.record?.title || "")}</td><td>${badge(r.status)}</td><td>${r.survey ? "★" + r.survey.rating : ""}</td>
       <td class="o-actions">${r.usagePhotoCount ? `<button type="button" class="o-btn small" data-usage="${esc(r.id)}">활용 사진</button>` : ""}${["onsite", "printing", "done"].includes(r.status) ? `<a href="#/staff/record/${esc(r.id)}">기록</a>` : ""}${PHOTO_ADD_STATUS.includes(r.status) ? `<a href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="o-muted">기록이 없습니다.</td></tr>`}</tbody></table>`;
   };
@@ -743,7 +774,7 @@ export function adminPage() {
   }));
   watchAll((x) => {
     all = x;
-    const v = x.filter((r) => !["canceled"].includes(r.status)), fin = x.filter((r) => STATUS[r.status].step >= 2 && r.status !== "printing");
+    const v = x.filter((r) => !["canceled"].includes(r.status)), fin = x.filter((r) => (STATUS[r.status]?.step ?? -1) >= 2 && r.status !== "printing");
     const sv = x.filter((r) => r.survey), avg = sv.length ? (sv.reduce((a, r) => a + r.survey.rating, 0) / sv.length).toFixed(1) : "-";
     const people = new Set(v.map((r) => r.studentNo)).size, cert = new Set(v.filter((r) => r.cert === "소지").map((r) => r.studentNo)).size;
     q("st").innerHTML = `<div class="o-kpis">${[["누적 예약", v.length], ["이용 학생", people], ["출력 파일", fin.reduce((a, r) => a + r.files, 0)],

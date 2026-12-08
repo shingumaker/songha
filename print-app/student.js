@@ -277,7 +277,7 @@ async function detail(r) {
   const photos = (r.record || r.usagePhotoCount) ? await loadPhotos(r.id).catch(() => []) : [];
   const step = STATUS[r.status]?.step ?? -1;
   const at = {}; (r.history || []).forEach((h) => { at[STATUS[h.status]?.step] = h.at; });
-  const tl = step < 0 ? `<div class="s-stop">${STATUS[r.status].label}</div>` : `<ol class="s-tl">${STUDENT_STEPS.map((t, i) => {
+  const tl = step < 0 ? `<div class="s-stop">${STATUS[r.status]?.label || esc(r.status)}</div>` : `<ol class="s-tl">${STUDENT_STEPS.map((t, i) => {
     const done = i < step || (i === step && ["done", "received", "used", "surveyed"].includes(r.status) && i !== 3 && i !== 4 && i !== 5) || r.status === "surveyed";
     const cls = r.status === "surveyed" || i < step ? "past" : i === step ? "now" : "";
     return `<li class="${done ? "past" : cls}"><i>${i + 1}</i><b>${t}</b><small>${at[i] ? fmtTime(at[i]) : ""}</small></li>`;
