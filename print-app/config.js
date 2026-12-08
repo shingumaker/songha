@@ -57,6 +57,8 @@ export const MAX_FILES_PER_BOOKING = 5;
 export const NO_SHOW_MINUTES = 30;
 // 학생이 예약을 취소할 수 있는 마지막 시점 (예약 시각 + N분)
 export const CANCEL_MINUTES = 10;
+// 수령 후 활용 사진 등록 기한(일). 넘기면 다음 예약 전에 활용 사진을 먼저 올려야 함 (관리 화면에서 변경)
+export const USAGE_DAYS = 7;
 
 // 오늘부터 며칠 뒤까지 예약을 받을지
 export const BOOKING_DAYS_AHEAD = 14;

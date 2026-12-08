@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
-  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site, canCancel
+  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site, canCancel, usageOverdue, usageDueAt
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -64,6 +64,9 @@ export function home() {
 
 // ---------- 방문 예약 ----------
 const draft = { date: null, time: null, files: 1, cert: "" };
+const usageWarnHtml = (r) => `<div class="s-card s-late"><b>활용 사진을 먼저 등록해 주세요</b>
+  <p>${dateLabel(r.date)} 출력물을 받은 뒤 ${site.usageDays}일 안에 활용 사진이 등록되지 않았습니다. 활용 사진을 올리면 바로 다시 예약할 수 있습니다.</p>
+  <a class="s-btn primary" href="#/my/${esc(r.id)}">활용 사진 등록하러 가기</a></div>`;
 export function booking() {
   let sched = {}, dates = bookableDates(), month = null;
   if (!draft.date || !dates.includes(draft.date)) draft.date = dates[0];
@@ -87,6 +90,7 @@ export function booking() {
   shell(`
     <h1 class="s-h1 g">출력 예약 신청</h1>
     <p class="s-lead">방문할 날짜·시간과 파일 수를 예약하세요. <b>출력 요청서는 당일 센터에서</b> 작성합니다.</p>
+    <div id="usageWarn"></div>
     <form class="s-card" id="bf">
       <h2 class="num"><i>1</i>신청자 정보</h2>
       <label>학번 *<input name="sn" required inputmode="numeric" maxlength="20" value="${esc(mySn())}" autocomplete="off"></label>
@@ -112,6 +116,11 @@ export function booking() {
       <button class="s-btn primary big" id="sb">예약 신청</button>
     </form>
     <div class="s-must"><span>당일</span><p class="s-notice" id="dayNotice">${esc(noticeOf())}</p></div>`);
+  // 수령 후 기한 안에 활용 사진을 올리지 않은 기록이 있으면 미리 안내 (예약 시에도 다시 확인)
+  if (mySn()) fb.getDocs(fb.query(col.req, fb.where("studentNo", "==", mySn()))).then((q) => {
+    const late = q.docs.map((d) => d.data()).find(usageOverdue), el = document.getElementById("usageWarn");
+    if (late && el) el.innerHTML = usageWarnHtml(late);
+  }).catch(() => {});
   fb.getDoc(settingsRef).then((s) => { const el = document.getElementById("dayNotice"); if (el) el.textContent = noticeOf(s.exists() ? s.data() : {}); }).catch(() => {});
 
   const drawTimes = () => {
@@ -181,6 +190,9 @@ async function submitBooking(e) {
     let dayUsed = 0;
     if (!first) {
       const mine = await fb.getDocs(fb.query(col.req, fb.where("studentNo", "==", sn)));
+      // 수령 후 기한(기본 7일) 안에 활용 사진을 올리지 않았으면 먼저 등록해야 예약 가능
+      const late = mine.docs.map((d) => d.data()).find(usageOverdue);
+      if (late) throw Object.assign(new Error("USAGE"), { late });
       dayUsed = mine.docs.map((d) => d.data()).filter((r) => r.date === draft.date && !["canceled", "noshow"].includes(r.status)).reduce((a, r) => a + (r.files || 0), 0);
     }
     const dRef = fb.doc(col.days, `${sn}_${draft.date}`);
@@ -214,6 +226,11 @@ async function submitBooking(e) {
     console.error(err);
     btn.disabled = false; btn.textContent = "예약 신청";
     if (err.message === "DAYMAX") return toast(err.left ? `${dateLabel(draft.date)}에 이미 ${err.dayUsed}개를 예약했습니다. 하루 최대 ${site.maxFiles}개라 ${err.left}개까지만 더 예약할 수 있습니다.` : `${dateLabel(draft.date)}에는 이미 하루 최대 ${site.maxFiles}개를 모두 예약했습니다.`);
+    if (err.message === "USAGE") {
+      rememberSn(sn);
+      const el = document.getElementById("usageWarn"); if (el) { el.innerHTML = usageWarnHtml(err.late); el.scrollIntoView({ behavior: "smooth", block: "start" }); }
+      return toast(`활용 사진을 먼저 등록해야 예약할 수 있습니다.`);
+    }
     if (err.message === "PIN") return toast("비밀번호가 맞지 않습니다. 처음 예약할 때 정한 비밀번호를 입력해 주세요.");
     toast(err.message === "FULL" ? "방금 자리가 찼습니다. 다른 시간을 선택해 주세요." : "예약하지 못했습니다. 이미 등록된 학번이라면 처음 정한 비밀번호를 입력해 주세요.");
   }
@@ -289,6 +306,7 @@ async function detail(r) {
     : `<p class="hint">취소 가능 시간(예약 시각 ${site.cancelMinutes}분 후)이 지났습니다. 예약 시각 ${site.noShowMinutes}분이 지나도록 방문하지 않으면 <b>노쇼</b>로 처리됩니다.</p>`;
   if (r.status === "done") act = `<button class="s-btn yellow big" data-a="receive">출력물 받았어요 (수령 확인)</button>`;
   if (r.status === "received") act = `<form class="s-card dash" id="uf"><h2>5단계 · 활용 사진 등록</h2>
+    <p class="hint ${usageOverdue(r) ? "err" : ""}">${r.receivedAt ? `등록 기한: <b>${fmtTime(usageDueAt(r))}</b> (수령 후 ${site.usageDays}일)${usageOverdue(r) ? " · 기한이 지나 <b>다음 예약 전에 꼭 등록</b>해야 합니다." : " · 기한이 지나면 다음 예약 전에 먼저 등록해야 합니다."}` : ""}</p>
     <p class="warn"><b>출력물만</b> 나오게 찍어 주세요. 얼굴, 학생증, 다른 사람이 찍히지 않게 해 주세요.</p>
     <div class="s-shots">
       <label class="s-shot"><input type="file" id="ucam" accept="image/*" capture="environment" hidden>📷 카메라로 촬영</label>

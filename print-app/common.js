@@ -206,7 +206,7 @@ export const noticeOf = (st = {}) => (typeof st.notice === "string" && st.notice
 // 관리 화면에서 바꾸는 운영 값 (printSettings/main). 없으면 config.js 기본값
 export const MAX_FILES_LIMIT = 5; // 보안 규칙상 1인 최대 5개
 export const site = {
-  maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, cancelMinutes: C.CANCEL_MINUTES, materials: [...C.MATERIALS], purposes: [...C.PURPOSES],
+  maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, cancelMinutes: C.CANCEL_MINUTES, usageDays: C.USAGE_DAYS, materials: [...C.MATERIALS], purposes: [...C.PURPOSES],
   location: C.LOCATION, contact: C.CONTACT, hours: C.HOURS_TEXT, kakaoUrl: C.KAKAO_CHANNEL_URL
 };
 const strList = (v) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : null);
@@ -216,6 +216,7 @@ export function applySite(st = {}) {
   site.noShowMinutes = n(st.noShowMinutes, 5, 180) ?? C.NO_SHOW_MINUTES;
   site.cancelMinutes = n(st.cancelMinutes, 0, 180) ?? C.CANCEL_MINUTES;
   if (site.cancelMinutes > site.noShowMinutes) site.cancelMinutes = site.noShowMinutes;
+  site.usageDays = n(st.usageDays, 1, 60) ?? C.USAGE_DAYS;
   site.materials = strList(st.materials)?.length ? strList(st.materials) : [...C.MATERIALS];
   site.purposes = strList(st.purposes)?.length ? strList(st.purposes) : [...C.PURPOSES];
   const t = (v, d) => (typeof v === "string" && v.trim() ? v.trim() : d);
@@ -230,3 +231,64 @@ export function slotAt(r, plusMin = 0) {
 }
 export const canCancel = (r) => r.status === "booked" && new Date() < slotAt(r, site.cancelMinutes);
 export const noShowDue = (r) => r.status === "booked" && new Date() >= slotAt(r, site.noShowMinutes);
+
+// 수령 후 활용 사진 기한이 지난 예약 (다음 예약 전에 활용 사진 등록 필요)
+export const usageOverdue = (r) => r.status === "received" && !r.usagePhotoCount && !!r.receivedAt && Date.now() - r.receivedAt > site.usageDays * 86400000;
+export const usageDueAt = (r) => (r.receivedAt || 0) + site.usageDays * 86400000;
+
+// 사진 파일 이름: 날짜_학번_이름_종류번호.jpg
+const fnSafe = (v) => String(v ?? "").replace(/[\\/:*?"<>|\s]+/g, "");
+export const photoName = (r, kindLabel, n) => `${fnSafe(r.date)}_${fnSafe(r.studentNo)}_${fnSafe(r.name)}_${kindLabel}${n}.jpg`;
+export function downloadDataUrl(dataUrl, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(dataUrl.split(",")[1]), (c) => c.charCodeAt(0))], { type: "image/jpeg" })); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+// 크게 보기: list = [{data, name}] · 좌우 넘김 · 내려받기
+export function viewPhotos(list, start = 0) {
+  if (!list.length) return;
+  let i = start;
+  const box = document.createElement("div");
+  box.className = "o-modal pv";
+  const draw = () => {
+    const p = list[i];
+    box.innerHTML = `<div class="pv-in"><div class="pv-top"><span>${i + 1} / ${list.length} · ${esc(p.name)}</span><button type="button" class="o-btn small" data-x>닫기</button></div>
+      <div class="pv-img">${list.length > 1 ? `<button type="button" class="pv-nav" data-d="-1" aria-label="이전">‹</button>` : ""}<img src="${p.data}" alt="${esc(p.name)}">${list.length > 1 ? `<button type="button" class="pv-nav r" data-d="1" aria-label="다음">›</button>` : ""}</div>
+      <div class="o-row pv-bot"><button type="button" class="o-btn primary" data-dl>이 사진 내려받기</button></div></div>`;
+  };
+  box.onclick = (e) => {
+    if (e.target === box || e.target.closest("[data-x]")) { box.remove(); document.removeEventListener("keydown", key); return; }
+    const d = e.target.closest("[data-d]"); if (d) { i = (i + Number(d.dataset.d) + list.length) % list.length; draw(); return; }
+    if (e.target.closest("[data-dl]")) downloadDataUrl(list[i].data, list[i].name);
+  };
+  const key = (e) => { if (e.key === "Escape") box.click(); if (e.key === "ArrowRight" || e.key === "ArrowLeft") { i = (i + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length; draw(); } };
+  document.addEventListener("keydown", key);
+  draw(); document.body.appendChild(box);
+}
+// 여러 장 한 번에: zip 하나로 내려받기 (압축 없이 묶기만, 외부 라이브러리 없음)
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (u) => { let c = 0xFFFFFFFF; for (let i = 0; i < u.length; i++) c = CRC_T[(c ^ u[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), crc = crc32(f.data), n = f.data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, 0, 2], [12, 0x21, 2], [14, crc, 4], [18, n, 4], [22, n, 4], [26, name.length, 2], [28, 0, 2]]
+      .forEach(([o, v, z]) => (z === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true)));
+    const c = new DataView(new ArrayBuffer(46));
+    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, 0, 2], [14, 0x21, 2], [16, crc, 4], [20, n, 4], [24, n, 4], [28, name.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]]
+      .forEach(([o, v, z]) => (z === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true)));
+    parts.push(h, name, f.data); central.push(c, name); off += 30 + name.length + n;
+  }
+  const size = central.reduce((a, x) => a + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  [[0, 0x06054b50, 4], [8, files.length, 2], [10, files.length, 2], [12, size, 4], [16, off, 4]].forEach(([o, v, z]) => (z === 4 ? e.setUint32(o, v, true) : e.setUint16(o, v, true)));
+  return new Blob([...parts, ...central, e], { type: "application/zip" });
+}
+export function downloadZip(list, zipName) {
+  if (!list.length) return toast("내려받을 사진이 없습니다.");
+  if (list.length === 1) return downloadDataUrl(list[0].data, list[0].name);
+  const blob = makeZip(list.map((p) => ({ name: p.name, data: Uint8Array.from(atob(p.data.split(",")[1]), (c) => c.charCodeAt(0)) }))), a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = zipName; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}

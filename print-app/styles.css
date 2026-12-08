@@ -330,3 +330,25 @@ fieldset { margin: 0; padding: 0; border: 0; }
   #tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; } #tabs .o-chip { flex: none; }
   .o-nav { scrollbar-width: none; } .o-nav::-webkit-scrollbar { display: none; }
 }
+
+/* 기록 화면: 이름 링크 · 사진 보기 · 크게 보기 */
+.o-name { color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: #CBD5E1; text-underline-offset: 3px; }
+.o-name:hover { color: #1F9E7E; text-decoration-color: currentColor; }
+.o-sub { font-size: 14px; margin: 12px 0 6px; }
+.o-usage { margin: 0 0 8px; padding: 8px 10px; background: #F3F4F6; border-radius: 8px; white-space: pre-wrap; }
+button.o-thumb { padding: 0; border: 0; background: none; cursor: zoom-in; }
+.pv-open { cursor: zoom-in; }
+.o-modal.pv { padding: 10px; }
+.pv-in { background: #fff; border-radius: 12px; padding: 12px; width: min(960px, 100%); max-height: 96vh; display: grid; grid-template-rows: auto 1fr auto; gap: 10px; }
+.pv-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: #4B5563; word-break: break-all; }
+.pv-img { position: relative; display: grid; place-items: center; min-height: 0; background: #111827; border-radius: 8px; overflow: hidden; }
+.pv-img img { max-width: 100%; max-height: calc(96vh - 130px); object-fit: contain; display: block; }
+.pv-nav { position: absolute; top: 50%; left: 6px; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.85); font-size: 28px; line-height: 1; cursor: pointer; }
+.pv-nav.r { left: auto; right: 6px; }
+.pv-bot { justify-content: center; }
+.o-head .o-row h1 { margin: 0; }
+.s-late { border: 2px solid #F59E0B; background: #FFFBEB; display: grid; gap: 8px; margin-bottom: 14px; }
+.s-late p { margin: 0; }
+.hint.err { color: #B3261E; }
+.o-grid > label { min-width: 0; } .o-grid input, .o-grid select { width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; }
+#rph .o-prow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; } #rph .o-prow h2 { margin: 0; }
