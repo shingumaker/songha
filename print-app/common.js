@@ -314,3 +314,6 @@ export async function submitCert(sn, name, f) {
   await b.commit();
 }
 export const certErrMsg = (e) => (e.message === "PDFBIG" ? "PDF는 650KB 이하만 올릴 수 있습니다. 사진(캡처)으로 올려 주세요." : e.message === "TYPE" ? "사진 또는 PDF 파일만 올릴 수 있습니다." : "확인서를 올리지 못했습니다.");
+
+// 파일별 이름·프린터: record.printers[i] ↔ record.fileNames[i]
+export const fileList = (rec = {}) => (rec.printers || []).map((n, i) => `${n}번${rec.fileNames?.[i] ? ` ${rec.fileNames[i]}` : ""}`);

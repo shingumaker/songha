@@ -5,7 +5,7 @@ import {
   toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
   newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, noShowDue, slotAt, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob,
   photoName, viewPhotos, downloadZip, usageOverdue, usageDueAt,
-  CERT_STATE, certFileRef, downloadDataUrl
+  CERT_STATE, certFileRef, downloadDataUrl, fileList
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -264,6 +264,8 @@ const namedPhotos = (r, all) => {
 const thumbRow = (list, offset = 0) => `<div class="o-thumbs">${list.map((p, i) => `<button type="button" class="o-thumb pv-open" data-pv="${offset + i}" aria-label="${esc(p.name)} 크게 보기"><img src="${p.data}" alt=""></button>`).join("")}</div>`;
 export function record(id) {
   let pickedInit = false;
+  // picked[i] = 파일 i+1을 출력하는 프린터 번호 (아직 없으면 null), names[i] = 파일 이름
+  let names = [];
   let r = null, printers = [], picked = [], renderedStatus = null, opNow = "", noteText = "", photos = [];
   const shots = makeShots(() => Math.max(0, C.MAX_PHOTOS - photos.filter((p) => p.kind === "done").length));
   shell(`<div id="rc"><p class="o-muted">불러오는 중…</p></div>`, true);
@@ -285,16 +287,21 @@ export function record(id) {
   const draw = () => {
     if (!r) return;
     const rec = r.record || {};
-    if (!pickedInit && rec.printers) { picked = [...rec.printers]; pickedInit = true; }
+    if (!pickedInit) {
+      picked = Array.from({ length: r.files }, (_, i) => rec.printers?.[i] ?? null);
+      names = Array.from({ length: r.files }, (_, i) => rec.fileNames?.[i] || "");
+      pickedInit = true;
+    }
     // 출력 중 장비 옮기기: 이 예약이 쓰던 프린터(출력 중)도 목록에 보이게
     const mine = rec.printers || [];
     const avail = printers.filter((p) => p.status === "ok" || picked.includes(p.no) || (r.status === "printing" && mine.includes(p.no)));
-    const moved = r.status === "printing" && (picked.length !== mine.length || picked.some((n) => !mine.includes(n)));
+    const moved = r.status === "printing" && picked.some((n, i) => n !== (mine[i] ?? null));
     const chips = avail.map((p) => `<button type="button" class="o-pchip ${picked.includes(p.no) ? "on" : ""}" data-no="${p.no}">${esc(p.name)}<small>${p.no === 23 ? "스케치 스프린트" : "리플리케이터+"}</small></button>`).join("") || `<p class="o-muted">사용 가능한 프린터가 없습니다.</p>`;
     // 입력 중인 내용이 지워지지 않도록, 상태가 같으면 장비 목록만 갱신
     if (document.getElementById("rf") && renderedStatus === r.status) {
       document.getElementById("pp").innerHTML = chips;
-      document.getElementById("pcount").textContent = `${picked.length}/${r.files} 선택`;
+      document.getElementById("pcount").textContent = `${full().length}/${r.files} 선택`;
+      syncFiles(avail);
       const mv = document.getElementById("moveBox"); if (mv) mv.hidden = !moved;
       return;
     }
@@ -315,7 +322,10 @@ export function record(id) {
         <label>출력 시작<input name="start" type="time" value="${esc(rec.start || "")}"></label>
         <label>출력 종료(예정)<input name="end" type="time" value="${esc(rec.end || "")}"></label>
       </div>
-      <h2>사용 장비 <small class="o-muted">파일 1개 = 프린터 1대 · <span id="pcount">${picked.length}/${r.files} 선택</span></small></h2>
+      <h2>사용 장비 <small class="o-muted">파일 1개 = 프린터 1대 · <span id="pcount">${full().length}/${r.files} 선택</span> · 아래 프린터를 누르면 빈 파일에 차례로 배정</small></h2>
+      <div class="o-files" id="ff">${names.map((nm, i) => `<div class="o-file"><b>파일 ${i + 1}</b>
+        <input data-fname="${i}" value="${esc(nm)}" maxlength="60" placeholder="파일 이름 (예: 담장${i + 1}.stl)" aria-label="파일 ${i + 1} 이름">
+        <select data-slot="${i}" aria-label="파일 ${i + 1} 프린터"></select></div>`).join("")}</div>
       <div class="o-printers" id="pp">${chips}</div>
       ${r.status === "printing" ? `<div class="o-row o-move" id="moveBox" ${moved ? "" : "hidden"}><span>장비를 옮겼나요? 바뀐 장비로 저장하면 이전 장비는 '사용 가능', 새 장비는 '출력 중'이 됩니다.</span><button type="button" class="o-btn primary" id="moveBtn">장비 변경 저장</button><button type="button" class="o-btn" id="moveUndo">되돌리기</button></div>
       <p class="o-muted o-movehint">출력 중 다른 프린터로 옮겼다면 장비를 다시 골라 '장비 변경 저장'을 누르세요.</p>` : ""}
@@ -332,15 +342,24 @@ export function record(id) {
     </form>` : `<p class="o-muted">${r.status === "booked" ? "아직 방문 전입니다. 콘솔에서 '방문·요청서 작성'을 누르면 이용기록을 입력할 수 있습니다." : "이용기록이 없는 예약입니다."}</p>`}`;
     document.getElementById("rph").onclick = (e) => { const b = e.target.closest("[data-pv]"); if (b) viewPhotos(photos, Number(b.dataset.pv)); };
     drawPhotos();
-    if (form) bind();
+    if (form) { bind(); syncFiles(avail); }
   };
   const formData = () => {
     const f = new FormData(document.getElementById("rf")), v = (k) => String(f.get(k) || "").trim();
     return { dept: v("dept"), title: v("title"), purpose: v("purpose"), material: v("material"), qty: Number(v("qty")) || 1, start: v("start"), end: v("end"),
-      result: v("result"), memo: v("memo"), signed: !!f.get("signed"), printers: [...picked], operator: opNow || r.record?.operator || "", by: actor(), at: Date.now() };
+      result: v("result"), memo: v("memo"), signed: !!f.get("signed"), printers: ready() ? [...picked] : full(), fileNames: names.map((x) => x.trim()), operator: opNow || r.record?.operator || "", by: actor(), at: Date.now() };
   };
-  const setPrinters = (batch, status) => picked.forEach((no, i) => batch.set(fb.doc(col.printers, `p${no}`), status === "busy"
-    ? { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, endAt: formData().end, operator: opNow || r.record?.operator || "", updatedAt: Date.now(), by: actor() }
+  const full = () => picked.filter((n) => n != null), ready = () => full().length === r.files;
+  // 파일별 프린터 선택 상자: 다른 파일이 쓰는 프린터는 빼고 보여 줌
+  const syncFiles = (avail) => {
+    document.querySelectorAll("#ff [data-slot]").forEach((sel) => {
+      const i = Number(sel.dataset.slot), cur = picked[i];
+      sel.innerHTML = `<option value="">프린터 선택</option>` + avail.filter((p) => p.no === cur || !picked.includes(p.no)).map((p) => `<option value="${p.no}" ${p.no === cur ? "selected" : ""}>${esc(p.name)} 사용</option>`).join("");
+      sel.classList.toggle("on", cur != null);
+    });
+  };
+  const setPrinters = (batch, status) => picked.forEach((no, i) => no != null && batch.set(fb.doc(col.printers, `p${no}`), status === "busy"
+    ? { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, fileName: names[i] || "", endAt: formData().end, operator: opNow || r.record?.operator || "", updatedAt: Date.now(), by: actor() }
     : { status: "ok", updatedAt: Date.now(), by: actor() }));
   // 고른 사진 올리기 (임시 저장 · 완료 저장 · 기록 수정 모두)
   const pushShots = async () => {
@@ -355,32 +374,38 @@ export function record(id) {
     document.getElementById("pp").onclick = (e) => {
       const b = e.target.closest("[data-no]"); if (!b) return;
       const no = Number(b.dataset.no);
-      picked = picked.includes(no) ? picked.filter((x) => x !== no) : picked.length < r.files ? [...picked, no] : picked;
-      if (!picked.includes(no) && picked.length >= r.files) toast(`파일 ${r.files}개 → 프린터 ${r.files}대까지 선택`);
+      const at = picked.indexOf(no), empty = picked.indexOf(null);
+      if (at >= 0) picked[at] = null;
+      else if (empty >= 0) picked[empty] = no;
+      else toast(`파일 ${r.files}개 → 프린터 ${r.files}대까지. 먼저 다른 프린터를 빼거나 파일별 선택 상자에서 바꾸세요.`);
       draw();
     };
+    const ff = document.getElementById("ff");
+    ff.oninput = (e) => { const t = e.target.closest("[data-fname]"); if (t) names[Number(t.dataset.fname)] = t.value; };
+    ff.onchange = (e) => { const t = e.target.closest("[data-slot]"); if (!t) return; picked[Number(t.dataset.slot)] = t.value ? Number(t.value) : null; draw(); };
     const mb = document.getElementById("moveBtn");
     if (mb) mb.onclick = async () => {
-      if (picked.length !== r.files) return toast(`프린터를 ${r.files}대 선택해 주세요.`);
+      if (!ready()) return toast(`파일 ${r.files}개 모두 프린터를 정해 주세요.`);
       const old = r.record?.printers || [], off = old.filter((n) => !picked.includes(n)), on = picked.filter((n) => !old.includes(n));
+      const desc = on.length || off.length ? `${off.map((n) => n + "번").join(",")} → ${on.map((n) => n + "번").join(",")}` : "파일·프린터 배정 변경";
       const b = fb.writeBatch(db), op = r.record?.operator || "";
       off.forEach((no) => b.set(fb.doc(col.printers, `p${no}`), { status: "ok", updatedAt: Date.now(), by: actor() }));
-      picked.forEach((no, i) => b.set(fb.doc(col.printers, `p${no}`), { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, endAt: formData().end, operator: op, updatedAt: Date.now(), by: actor() }));
-      b.update(fb.doc(col.req, r.id), { "record.printers": [...picked], updatedAt: Date.now(), history: hist("printing", `장비 변경 ${off.map((n) => n + "번").join(",")} → ${on.map((n) => n + "번").join(",")}`) });
+      picked.forEach((no, i) => b.set(fb.doc(col.printers, `p${no}`), { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, fileName: names[i] || "", endAt: formData().end, operator: op, updatedAt: Date.now(), by: actor() }));
+      b.update(fb.doc(col.req, r.id), { "record.printers": [...picked], "record.fileNames": names.map((x) => x.trim()), updatedAt: Date.now(), history: hist("printing", `장비 변경 ${desc}`) });
       mb.disabled = true;
-      try { await b.commit(); toast(`장비를 바꿨습니다: ${off.map((n) => n + "번").join(",")} → ${on.map((n) => n + "번").join(",")}`); }
+      try { await b.commit(); toast(`장비를 바꿨습니다: ${desc}`); }
       catch (err) { console.error(err); toast("장비를 바꾸지 못했습니다."); }
       mb.disabled = false;
     };
     const mu = document.getElementById("moveUndo");
-    if (mu) mu.onclick = () => { picked = [...(r.record?.printers || [])]; draw(); };
+    if (mu) mu.onclick = () => { picked = Array.from({ length: r.files }, (_, i) => r.record?.printers?.[i] ?? null); draw(); };
     const sb = document.getElementById("startBtn");
     if (sb) sb.onclick = async () => {
-      if (picked.length !== r.files) return toast(`프린터를 ${r.files}대 선택해 주세요.`);
+      if (!ready()) return toast(`파일 ${r.files}개 모두 프린터를 정해 주세요.`);
       const op = await pickOperator(r.record?.operator); if (!op) return;
       opNow = op;
       const b = fb.writeBatch(db);
-      b.update(fb.doc(col.req, r.id), { status: "printing", record: formData(), updatedAt: Date.now(), history: hist("printing", `${picked.map((n) => n + "번").join(",")} · 담당 ${op}`) });
+      b.update(fb.doc(col.req, r.id), { status: "printing", record: formData(), updatedAt: Date.now(), history: hist("printing", `${picked.map((n, i) => `${n}번${names[i] ? " " + names[i].trim() : ""}`).join(", ")} · 담당 ${op}`) });
       setPrinters(b, "busy");
       try { await b.commit(); toast("출력을 시작했습니다."); } catch (e) { console.error(e); toast("저장하지 못했습니다."); }
     };
@@ -398,7 +423,7 @@ export function record(id) {
       e.preventDefault();
       const fd = formData(), editOnly = AFTER_DONE.includes(r.status);
       if (!fd.result) return toast("출력 결과를 선택해 주세요.");
-      if (picked.length !== r.files) return toast(`프린터를 ${r.files}대 선택해 주세요.`);
+      if (!ready()) return toast(`파일 ${r.files}개 모두 프린터를 정해 주세요.`);
       const btn = e.target.querySelector("button.primary:not([type=button])"), label = btn?.textContent;
       if (btn) { btn.disabled = true; btn.textContent = shots.files().length ? "사진 올리는 중…" : "저장 중…"; }
       try {
@@ -726,7 +751,7 @@ export function printersPage() {
       <div class="o-pcard ps-${p.status}"><div class="o-prow"><b>${esc(p.name)}</b><span class="o-dot"></span></div>
         <small>${esc(p.model)}${p.material ? " · " + esc(p.material) : ""}</small>
         <span class="o-pstat">${PRINTER_STATUS[p.status]}</span>
-        <small>${p.status === "busy" ? `${esc(p.user)} ${esc(p.studentNo)} · 파일 ${p.fileIdx}/${p.fileTotal}${p.endAt ? " · " + esc(p.endAt) + " 종료" : ""}${p.operator ? " · 담당 " + esc(p.operator) : ""}` : esc(p.note || "")}</small>
+        <small>${p.status === "busy" ? `${esc(p.user)} ${esc(p.studentNo)} · 파일 ${p.fileIdx}/${p.fileTotal}${p.fileName ? ` <b>${esc(p.fileName)}</b>` : ""}${p.endAt ? " · " + esc(p.endAt) + " 종료" : ""}${p.operator ? " · 담당 " + esc(p.operator) : ""}` : esc(p.note || "")}</small>
         <select data-p="${p.id}" aria-label="${esc(p.name)} 상태">${Object.entries(PRINTER_STATUS).map(([k, l]) => `<option value="${k}" ${p.status === k ? "selected" : ""} ${k === "busy" ? "disabled" : ""}>${l}</option>`).join("")}</select>
       </div>`).join("");
   };
@@ -754,13 +779,13 @@ export function board() {
     const bActs = (r) => `${r.usagePhotoCount ? `<button type="button" class="o-btn small" data-usage="${esc(r.id)}">활용 사진</button>` : ""}${FORM_STATUS.includes(r.status) ? `<a class="o-btn small primary" href="#/staff/record/${esc(r.id)}">기록</a>` : ""}${PHOTO_ADD_STATUS.includes(r.status) ? `<a class="o-btn small" href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}`;
     if (isNarrow()) {
       document.getElementById("tb").innerHTML = rows.length ? `<div class="m-list">${rows.map((r) => mCard(r, { head: `${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}`,
-        sub: [r.record?.printers?.length ? r.record.printers.map((n) => n + "번").join(", ") : "", esc(r.record?.title || ""), r.survey ? "★" + r.survey.rating : "", usageOverdue(r) ? `<span class="o-warn">활용 기한 지남</span>` : ""].filter(Boolean).join(" · "), actions: bActs(r) })).join("")}</div>`
+        sub: [r.record?.printers?.length ? esc(fileList(r.record).join(", ")) : "", esc(r.record?.title || ""), r.survey ? "★" + r.survey.rating : "", usageOverdue(r) ? `<span class="o-warn">활용 기한 지남</span>` : ""].filter(Boolean).join(" · "), actions: bActs(r) })).join("")}</div>`
         : `<p class="o-muted">기록이 없습니다.</p>`;
       return;
     }
     document.getElementById("tb").innerHTML = `<table class="o-table"><thead><tr><th>예약</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>장비</th><th>출력물</th><th>상태</th><th>만족도</th><th></th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}${certTag(r)}</td><td>${r.files}</td>
-      <td>${esc((r.record?.printers || []).map((n) => n + "번").join(", "))}</td><td>${esc(r.record?.title || "")}</td><td>${badge(r.status)}${usageOverdue(r) ? ` <small class="o-warn">활용 기한 지남</small>` : ""}</td><td>${r.survey ? "★" + r.survey.rating : ""}</td>
+      <td>${fileList(r.record).map((x) => `<span class="o-fl">${esc(x)}</span>`).join("")}</td><td>${esc(r.record?.title || "")}</td><td>${badge(r.status)}${usageOverdue(r) ? ` <small class="o-warn">활용 기한 지남</small>` : ""}</td><td>${r.survey ? "★" + r.survey.rating : ""}</td>
       <td class="o-actions">${r.usagePhotoCount ? `<button type="button" class="o-btn small" data-usage="${esc(r.id)}">활용 사진</button>` : ""}${FORM_STATUS.includes(r.status) ? `<a href="#/staff/record/${esc(r.id)}">기록</a>` : ""}${PHOTO_ADD_STATUS.includes(r.status) ? `<a href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="o-muted">기록이 없습니다.</td></tr>`}</tbody></table>`;
   };
   document.getElementById("q").oninput = (e) => { q = boardState.q = e.target.value.trim(); draw(); };

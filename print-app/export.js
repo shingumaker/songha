@@ -1,6 +1,6 @@
 // 내려받기: 엑셀(.xlsx) / 보고서(.docx — 한글에서 열어 .hwpx로 저장 가능)
 import * as C from "./config.js";
-import { STATUS, dateLabel, fmtTime, actorLabel, ymd, toast, fb, col } from "./common.js";
+import { fileList, STATUS, dateLabel, fmtTime, actorLabel, ymd, toast, fb, col } from "./common.js";
 
 const at = (r, s) => fmtTime((r.history || []).find((h) => h.status === s)?.at);
 const safe = (v) => { const s = String(v ?? ""); return /^[=+\-@]/.test(s) ? "'" + s : s; };   // 수식 주입 방지
@@ -10,7 +10,7 @@ export async function exportXlsx(rows) {
   const notes = await fb.getDocs(col.notes).then((q) => Object.fromEntries(q.docs.map((d) => [d.id, d.data().text]))).catch(() => ({}));
   const recs = rows.map((r) => ({
     접수번호: r.id, 상태: STATUS[r.status]?.label, 예약일: r.date, 시간: r.time, 학번: r.studentNo, 이름: r.name, 자격증: r.cert,
-    학과: r.record?.dept, 파일수: r.files, 장비: (r.record?.printers || []).map((n) => n + "번").join(", "), 출력물: r.record?.title,
+    학과: r.record?.dept, 파일수: r.files, 장비: fileList(r.record).join(", "), 출력물: r.record?.title,
     목적: r.record?.purpose, 재료: r.record?.material, 수량: r.record?.qty, 출력시작: r.record?.start, 출력종료: r.record?.end,
     결과: r.record?.result, 출력담당: r.record?.operator, 처리자: actorLabel(r.record?.by), 출력완료: at(r, "done"), 수령: at(r, "received"), 활용사진: r.usagePhotoCount || 0,
     활용내용: r.usageNote, 만족도: r.survey?.rating, 재이용: r.survey?.again, 의견: r.survey?.comment, 메모: r.record?.memo, 비고: notes[r.id] ?? r.staffNote
@@ -55,7 +55,7 @@ export async function exportReport(rows, format, loadPhotos) {
   for (const r of used) {
     body.push(new Paragraph({ text: `${dateLabel(r.date)} ${r.time} · ${r.record.title || ""}`, heading: HeadingLevel.HEADING_2 }));
     body.push(table([["학번", r.studentNo, "이름", r.name], ["학과", r.record.dept, "자격증", r.cert],
-      ["장비", (r.record.printers || []).map((n) => n + "번").join(", "), "파일 수", r.files], ["목적", r.record.purpose, "결과", r.record.result],
+      ["장비", fileList(r.record).join(", "), "파일 수", r.files], ["목적", r.record.purpose, "결과", r.record.result],
       ["활용 내용", r.usageNote || "-", "만족도", r.survey ? `★${r.survey.rating}` : "-"]]));
     const photos = await loadPhotos(r.id).catch(() => []);
     const imgs = [];
