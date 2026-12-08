@@ -352,3 +352,10 @@ button.o-thumb { padding: 0; border: 0; background: none; cursor: zoom-in; }
 .hint.err { color: #B3261E; }
 .o-grid > label { min-width: 0; } .o-grid input, .o-grid select { width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; }
 #rph .o-prow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; } #rph .o-prow h2 { margin: 0; }
+/* 콘솔: 지난 예약은 흐리게 · 노쇼 기록 접기 */
+.o-past { opacity: .55; }
+.o-past:hover, .o-past:focus-within { opacity: 1; }
+.o-foldbtn { width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; font: inherit; font-size: 16px; cursor: pointer; text-align: left; }
+.o-foldbtn span { color: #6B7280; font-size: 13px; }
+.o-foldbtn i { margin-left: auto; font-style: normal; font-size: 13px; color: #1F9E7E; font-weight: 700; }
+.o-fold #ns:not([hidden]) { margin-top: 12px; }

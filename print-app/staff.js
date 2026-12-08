@@ -3,7 +3,7 @@ import * as C from "./config.js";
 import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
   toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
-  newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, noShowDue, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob,
+  newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, noShowDue, slotAt, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob,
   photoName, viewPhotos, downloadZip, usageOverdue, usageDueAt
 } from "./common.js";
 
@@ -72,7 +72,7 @@ function makeShots(maxFn) {
 const badge = (s) => `<span class="o-badge ob-${s}">${STATUS[s]?.label || s}</span>`;
 // 휴대폰 화면: 예약 목록을 한눈에 보는 짧은 카드로
 const isNarrow = () => window.matchMedia("(max-width: 640px)").matches;
-const mCard = (r, { head, sub, extra = "", actions = "" }) => `<div class="m-item">
+const mCard = (r, { head, sub, extra = "", actions = "", past = false }) => `<div class="m-item${past ? " o-past" : ""}">
   <div class="m-top"><b>${head}</b>${badge(r.status)}</div>
   <div class="m-mid"><b>${nameLink(r)}</b> <span>${esc(r.studentNo)}</span> · 파일 ${Number(r.files) || 0}개 · 자격증 ${esc(r.cert || "-")}</div>
   ${sub ? `<div class="m-sub">${sub}</div>` : ""}${extra}${actions.trim() ? `<div class="m-act">${actions}</div>` : ""}</div>`;
@@ -144,10 +144,19 @@ export function console_() {
       <form id="mf" class="o-memo-new"><textarea name="text" rows="2" maxlength="2000" required placeholder="출력할 때 주의할 점 (장비 이상, 재료 부족, 설정 변경 등)"></textarea><button class="o-btn primary">주의사항 남기기</button></form>
       <div id="ml"><p class="o-muted">불러오는 중…</p></div></section>
     <section class="o-card"><h2>오늘 방문 예약</h2><div id="t"></div></section>
-    <section class="o-card"><h2>노쇼 기록</h2><div id="ns"></div></section>`);
+    <section class="o-card o-fold"><button type="button" class="o-foldbtn" id="nsBtn" aria-expanded="false"><b>노쇼 기록</b><span id="nsCnt"></span><i>펼치기 ▾</i></button><div id="ns" hidden></div></section>`);
+  let nsOpen = false;
+  document.getElementById("nsBtn").onclick = () => {
+    nsOpen = !nsOpen; const b = document.getElementById("nsBtn");
+    b.setAttribute("aria-expanded", nsOpen); b.querySelector("i").textContent = nsOpen ? "접기 ▴" : "펼치기 ▾";
+    document.getElementById("ns").hidden = !nsOpen;
+  };
   memoBoard();
   const draw = () => {
-    const td = all.filter((r) => r.date === today() && r.status !== "canceled").sort((a, b) => a.time.localeCompare(b.time));
+    // 오늘 방문 예약: 취소·노쇼는 빼고 시간순, 예약 시간대(1시간)가 지난 건 맨 아래 (출력 진행 중은 제외)
+    const isPast = (r) => !["onsite", "printing"].includes(r.status) && new Date() >= slotAt(r, 60);
+    const td = all.filter((r) => r.date === today() && r.time && !["canceled", "noshow"].includes(r.status))
+      .sort((a, b) => (isPast(a) - isPast(b)) || a.time.localeCompare(b.time));
     const cnt = (f) => all.filter(f).length;
     document.getElementById("k").innerHTML = [
       ["오늘 예약", td.length], ["출력 중", cnt((r) => r.status === "printing")], ["기록 입력 대기", cnt((r) => r.status === "onsite")],
@@ -162,9 +171,9 @@ export function console_() {
       ${PHOTO_ADD_STATUS.includes(r.status) ? `<a class="o-btn small" href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}`;
     const noteIn = (r) => `<input class="o-note" data-note="${esc(r.id)}" value="${esc(noteOf(r))}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고">`;
     if (document.activeElement?.dataset?.note) { /* 비고 입력 중: 다시 그리지 않음 */ }
-    else if (isNarrow()) document.getElementById("t").innerHTML = td.length ? `<div class="m-list">${td.map((r) => mCard(r, { head: esc(r.time), extra: `<div class="m-note">${noteIn(r)}</div>`, actions: acts(r) })).join("")}</div>` : `<p class="o-muted">오늘 예약이 없습니다.</p>`;
+    else if (isNarrow()) document.getElementById("t").innerHTML = td.length ? `<div class="m-list">${td.map((r) => mCard(r, { head: esc(r.time) + (isPast(r) ? ` <small class="o-muted">지난 시간</small>` : ""), past: isPast(r), extra: `<div class="m-note">${noteIn(r)}</div>`, actions: acts(r) })).join("")}</div>` : `<p class="o-muted">오늘 예약이 없습니다.</p>`;
     else document.getElementById("t").innerHTML = td.length ? `<table class="o-table"><thead><tr><th>시간</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>상태</th><th>비고</th><th></th></tr></thead><tbody>
-      ${td.map((r) => `<tr><td>${esc(r.time)}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}</td><td>${r.files}</td><td>${badge(r.status)}</td>
+      ${td.map((r) => `<tr class="${isPast(r) ? "o-past" : ""}"><td>${esc(r.time)}${isPast(r) ? ` <small class="o-muted">지남</small>` : ""}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}</td><td>${r.files}</td><td>${badge(r.status)}</td>
       <td><input class="o-note" data-note="${esc(r.id)}" value="${esc(noteOf(r))}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고"></td>
       <td class="o-actions">${r.status === "booked" ? `<button class="o-btn small primary" data-onsite="${r.id}">방문·요청서 작성</button><button class="o-btn small" data-noshow="${r.id}">노쇼</button>` : ""}
       ${["onsite", "printing"].includes(r.status) ? `<a class="o-btn small primary" href="#/staff/record/${esc(r.id)}">이용기록 입력</a>` : ""}
@@ -172,6 +181,7 @@ export function console_() {
       ${PHOTO_ADD_STATUS.includes(r.status) ? `<a class="o-btn small" href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="o-muted">오늘 예약이 없습니다.</p>`;
     const ns = {}; all.filter((r) => r.status === "noshow").forEach((r) => { (ns[r.studentNo] ||= { name: r.name, sn: r.studentNo, list: [] }).list.push(r); });
     const nsRows = Object.values(ns).sort((a, b) => b.list.length - a.list.length);
+    document.getElementById("nsCnt").textContent = nsRows.length ? `${nsRows.length}명 · ${nsRows.reduce((a, x) => a + x.list.length, 0)}건` : "없음";
     document.getElementById("ns").innerHTML = nsRows.length ? `<table class="o-table"><thead><tr><th>학번</th><th>이름</th><th>누적</th><th>최근</th><th>처리</th></tr></thead><tbody>
       ${nsRows.map((x) => { const l = x.list.sort((a, b) => b.updatedAt - a.updatedAt)[0]; return `<tr><td>${esc(x.sn)}</td><td>${esc(x.name)}</td><td><b class="${x.list.length >= 2 ? "o-warn" : ""}">${x.list.length}회</b></td><td>${dateLabel(l.date)} ${esc(l.time)}</td><td>${esc(actorLabel((l.history || []).slice(-1)[0]?.by))}</td></tr>`; }).join("")}</tbody></table>` : `<p class="o-muted">노쇼 기록이 없습니다.</p>`;
   };
