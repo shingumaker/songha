@@ -55,6 +55,27 @@ service cloud.firestore {
     function ownsStudent(sn) { return signedIn() && exists(grantPath(sn)); }
     function ownsReq(data) { return signedIn() && (data.ownerUid == request.auth.uid || ownsStudent(data.studentNo)); }
 
+    // 3D프린터운용기능사 취득확인서 (학번별 1건). 본인(열람권)과 운영자만. 확인 완료 뒤에는 학생이 바꿀 수 없음
+    match /printCerts/{sn} {
+      allow read: if isStaff() || ownsStudent(sn);
+      allow create, update: if (ownsStudent(sn)
+          && request.resource.data.keys().hasOnly(['status', 'kind', 'name', 'uploadedAt'])
+          && request.resource.data.status == 'pending'
+          && (resource == null || resource.data.status != 'approved')
+          && existsAfter(/databases/$(database)/documents/printCerts/$(sn)/file/main))
+        || (isStaff() && request.resource.data.status in ['pending', 'approved', 'rejected']);
+      allow delete: if isStaff();
+      match /file/{f} {
+        allow read: if isStaff() || ownsStudent(sn);
+        allow create, update: if f == 'main' && ownsStudent(sn)
+          && request.resource.data.keys().hasOnly(['kind', 'data', 'uploadedAt'])
+          && request.resource.data.kind in ['image', 'pdf']
+          && request.resource.data.data is string && request.resource.data.data.size() < 950000
+          && (!exists(/databases/$(database)/documents/printCerts/$(sn)) || get(/databases/$(database)/documents/printCerts/$(sn)).data.status != 'approved');
+        allow delete: if isStaff();
+      }
+    }
+
     match /printSettings/{doc} {
       allow read: if true;
       allow write: if isAdmin() && request.resource.data.capacity is int

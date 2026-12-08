@@ -4,7 +4,8 @@ import {
   db, auth, fb, col, settingsRef, me, isAdmin, actor, actorLabel, STATUS, CERTS, PRINTER_STATUS, esc, dateLabel, fmtTime, ymd,
   toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
   newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, noShowDue, slotAt, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob,
-  photoName, viewPhotos, downloadZip, usageOverdue, usageDueAt
+  photoName, viewPhotos, downloadZip, usageOverdue, usageDueAt,
+  CERT_STATE, certFileRef, downloadDataUrl
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -14,6 +15,41 @@ const today = () => ymd(new Date());
 // 기록 화면에서 '목록으로' 돌아갈 곳 (콘솔 또는 전체 현황)
 let lastList = "#/staff";
 const listHash = () => lastList;
+// 자격증 취득확인서 상태 (학번별). 콘솔·전체 현황·기록에서 구독
+let certMap = {};
+const watchCerts = (cb) => unsubs.push(fb.onSnapshot(col.certs, (q) => { certMap = Object.fromEntries(q.docs.map((d) => [d.id, d.data()])); cb(); }, () => {}));
+const certTag = (r) => {
+  if (r.cert !== "소지") return "";
+  const c = certMap[r.studentNo], st = c?.status || "none";
+  const label = { none: "확인서 미제출", pending: "확인서 확인 대기", approved: "확인서 ✓", rejected: "확인서 반려" }[st];
+  return ` <button type="button" class="o-ctag ${st}" data-cert-sn="${esc(r.studentNo)}" data-cert-name="${esc(r.name)}"${st === "none" ? " disabled" : ""}>${label}</button>`;
+};
+// 확인서 보기 · 확인 완료 · 반려
+async function openCert(sn, name) {
+  const box = document.createElement("div");
+  box.className = "o-modal pv";
+  box.innerHTML = `<div class="pv-in"><div class="pv-top"><b>자격증 취득확인서 · ${esc(name)} ${esc(sn)}</b><button type="button" class="o-btn small" data-x>닫기</button></div><p class="o-muted">불러오는 중…</p><div></div></div>`;
+  const close = () => box.remove();
+  box.onclick = (e) => { if (e.target === box || e.target.closest("[data-x]")) close(); };
+  document.body.appendChild(box);
+  const [meta, file] = await Promise.all([fb.getDoc(fb.doc(col.certs, sn)).then((d) => d.data()).catch(() => null), fb.getDoc(certFileRef(sn)).then((d) => d.data()).catch(() => null)]);
+  const body = box.querySelector(".pv-in > p");
+  if (!file) { body.textContent = "제출된 확인서가 없습니다."; return; }
+  const fname = `${sn}_${String(name).replace(/[\\/:*?"<>|\s]+/g, "")}_자격증확인서.${file.kind === "pdf" ? "pdf" : "jpg"}`;
+  const blob = () => new Blob([Uint8Array.from(atob(file.data.split(",")[1]), (c) => c.charCodeAt(0))], { type: file.kind === "pdf" ? "application/pdf" : "image/jpeg" });
+  body.outerHTML = `<div class="pv-img cert">${file.kind === "pdf" ? `<div class="o-pdf"><p>PDF 파일입니다.</p><button type="button" class="o-btn" data-open>새 창에서 열기</button></div>` : `<img src="${file.data}" alt="취득확인서">`}</div>
+    <p class="o-muted">상태: <b>${CERT_STATE[meta?.status] || "-"}</b> · 제출 ${fmtTime(file.uploadedAt)}${meta?.reviewedBy ? ` · 처리 ${esc(actorLabel(meta.reviewedBy))} ${fmtTime(meta.reviewedAt)}` : ""}${meta?.note ? ` · 사유: ${esc(meta.note)}` : ""}</p>
+    <div class="o-row pv-bot"><button type="button" class="o-btn primary" data-ok>확인 완료</button><button type="button" class="o-btn" data-no>반려</button><button type="button" class="o-btn ghost" data-dl>내려받기</button></div>`;
+  const set = async (status, note = "") => {
+    try { await fb.setDoc(fb.doc(col.certs, sn), { ...(meta || {}), status, note, reviewedBy: actor(), reviewedAt: Date.now() }); toast(status === "approved" ? "확인 완료로 처리했습니다." : "반려했습니다. 학생 현황판에 다시 올리라는 안내가 나옵니다."); close(); }
+    catch (e) { console.error(e); toast("처리하지 못했습니다."); }
+  };
+  box.querySelector("[data-ok]").onclick = () => set("approved");
+  box.querySelector("[data-no]").onclick = () => { const n = prompt("반려 사유 (학생에게 보입니다)", "본인 확인서가 아니거나 알아볼 수 없음"); if (n !== null) set("rejected", n.trim().slice(0, 100)); };
+  box.querySelector("[data-dl]").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob()); a.download = fname; document.body.appendChild(a); a.click(); a.remove(); };
+  const op = box.querySelector("[data-open]"); if (op) op.onclick = () => window.open(URL.createObjectURL(blob()), "_blank");
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-cert-sn]"); if (b && !b.disabled) openCert(b.dataset.certSn, b.dataset.certName); });
 const nameLink = (r) => `<a class="o-name" href="#/staff/record/${esc(r.id)}">${esc(r.name)}</a>`;
 
 // 휴대폰에서 표를 카드로 보여 주기 위해 각 칸에 머리글 이름을 붙임 (CSS가 사용)
@@ -74,7 +110,7 @@ const badge = (s) => `<span class="o-badge ob-${s}">${STATUS[s]?.label || s}</sp
 const isNarrow = () => window.matchMedia("(max-width: 640px)").matches;
 const mCard = (r, { head, sub, extra = "", actions = "", past = false }) => `<div class="m-item${past ? " o-past" : ""}">
   <div class="m-top"><b>${head}</b>${badge(r.status)}</div>
-  <div class="m-mid"><b>${nameLink(r)}</b> <span>${esc(r.studentNo)}</span> · 파일 ${Number(r.files) || 0}개 · 자격증 ${esc(r.cert || "-")}</div>
+  <div class="m-mid"><b>${nameLink(r)}</b> <span>${esc(r.studentNo)}</span> · 파일 ${Number(r.files) || 0}개 · 자격증 ${esc(r.cert || "-")}${certTag(r)}</div>
   ${sub ? `<div class="m-sub">${sub}</div>` : ""}${extra}${actions.trim() ? `<div class="m-act">${actions}</div>` : ""}</div>`;
 const hist = (status, memo = "") => fb.arrayUnion({ status, at: Date.now(), by: actor(), memo });
 
@@ -173,7 +209,7 @@ export function console_() {
     if (document.activeElement?.dataset?.note) { /* 비고 입력 중: 다시 그리지 않음 */ }
     else if (isNarrow()) document.getElementById("t").innerHTML = td.length ? `<div class="m-list">${td.map((r) => mCard(r, { head: esc(r.time) + (isPast(r) ? ` <small class="o-muted">지난 시간</small>` : ""), past: isPast(r), extra: `<div class="m-note">${noteIn(r)}</div>`, actions: acts(r) })).join("")}</div>` : `<p class="o-muted">오늘 예약이 없습니다.</p>`;
     else document.getElementById("t").innerHTML = td.length ? `<table class="o-table"><thead><tr><th>시간</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>상태</th><th>비고</th><th></th></tr></thead><tbody>
-      ${td.map((r) => `<tr class="${isPast(r) ? "o-past" : ""}"><td>${esc(r.time)}${isPast(r) ? ` <small class="o-muted">지남</small>` : ""}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}</td><td>${r.files}</td><td>${badge(r.status)}</td>
+      ${td.map((r) => `<tr class="${isPast(r) ? "o-past" : ""}"><td>${esc(r.time)}${isPast(r) ? ` <small class="o-muted">지남</small>` : ""}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}${certTag(r)}</td><td>${r.files}</td><td>${badge(r.status)}</td>
       <td><input class="o-note" data-note="${esc(r.id)}" value="${esc(noteOf(r))}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고"></td>
       <td class="o-actions">${r.status === "booked" ? `<button class="o-btn small primary" data-onsite="${r.id}">방문·요청서 작성</button><button class="o-btn small" data-noshow="${r.id}">노쇼</button>` : ""}
       ${["onsite", "printing"].includes(r.status) ? `<a class="o-btn small primary" href="#/staff/record/${esc(r.id)}">이용기록 입력</a>` : ""}
@@ -213,6 +249,7 @@ export function console_() {
   };
   unsubs.push(fb.onSnapshot(col.notes, (q) => { notes = Object.fromEntries(q.docs.map((d) => [d.id, d.data().text || ""])); draw(); }, () => {}));
   watchAll((x) => { all = x; draw(); });
+  watchCerts(() => { if (all.length) draw(); });
   watchPrinters((p) => { printers = p; draw(); });
 }
 
@@ -260,7 +297,7 @@ export function record(id) {
     renderedStatus = r.status;
     const editOnly = AFTER_DONE.includes(r.status), form = FORM_STATUS.includes(r.status);
     document.getElementById("rc").innerHTML = `<div class="o-head"><div class="o-row"><a class="o-btn small" href="${listHash()}">← 목록으로</a><h1>${form ? (editOnly ? "이용기록" : "이용기록 입력") : "예약 정보"}</h1></div>${badge(r.status)}</div>
-    <div class="o-info"><span>예약 <b>${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b></span><span>파일 <b>${r.files}개</b></span>${rec.operator ? `<span>출력 담당 <b>${esc(rec.operator)}</b></span>` : ""}${noteText || r.staffNote ? `<span>비고 <b>${esc(noteText || r.staffNote)}</b></span>` : ""}${usageOverdue(r) ? `<span class="o-warn">활용 사진 기한 지남 (다음 예약 전 등록 필요)</span>` : ""}</div>
+    <div class="o-info"><span>예약 <b>${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b><span id="rcert">${certTag(r)}</span></span><span>파일 <b>${r.files}개</b></span>${rec.operator ? `<span>출력 담당 <b>${esc(rec.operator)}</b></span>` : ""}${noteText || r.staffNote ? `<span>비고 <b>${esc(noteText || r.staffNote)}</b></span>` : ""}${usageOverdue(r) ? `<span class="o-warn">활용 사진 기한 지남 (다음 예약 전 등록 필요)</span>` : ""}</div>
     <section class="o-card" id="rph"><p class="o-muted">사진 불러오는 중…</p></section>
     ${form ? `<form class="o-card o-form" id="rf">
       <h2>요청서 내용</h2>
@@ -363,6 +400,7 @@ export function record(id) {
   unsubs.push(fb.onSnapshot(fb.doc(col.req, id), (s) => { r = s.exists() ? s.data() : null; if (!r) { document.getElementById("rc").innerHTML = `<p>없는 예약입니다. <a href="${listHash()}">목록으로</a></p>`; return; } draw(); }));
   fb.getDoc(fb.doc(col.notes, id)).then((d) => { if (d.exists() && d.data().text) { noteText = d.data().text; renderedStatus = null; draw(); } }).catch(() => {});
   watchPrinters((p) => { printers = p; draw(); });
+  watchCerts(() => { const el = document.getElementById("rcert"); if (el && r) el.innerHTML = certTag(r); });
 }
 
 // ---------- 출력 완료 후 사진 추가 ----------
@@ -697,13 +735,14 @@ export function board() {
       return;
     }
     document.getElementById("tb").innerHTML = `<table class="o-table"><thead><tr><th>예약</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>장비</th><th>출력물</th><th>상태</th><th>만족도</th><th></th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td>${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}</td><td>${r.files}</td>
+      ${rows.map((r) => `<tr><td>${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}${certTag(r)}</td><td>${r.files}</td>
       <td>${esc((r.record?.printers || []).map((n) => n + "번").join(", "))}</td><td>${esc(r.record?.title || "")}</td><td>${badge(r.status)}${usageOverdue(r) ? ` <small class="o-warn">활용 기한 지남</small>` : ""}</td><td>${r.survey ? "★" + r.survey.rating : ""}</td>
       <td class="o-actions">${r.usagePhotoCount ? `<button type="button" class="o-btn small" data-usage="${esc(r.id)}">활용 사진</button>` : ""}${FORM_STATUS.includes(r.status) ? `<a href="#/staff/record/${esc(r.id)}">기록</a>` : ""}${PHOTO_ADD_STATUS.includes(r.status) ? `<a href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="o-muted">기록이 없습니다.</td></tr>`}</tbody></table>`;
   };
   document.getElementById("q").oninput = (e) => { q = boardState.q = e.target.value.trim(); draw(); };
   $app().onclick = (e) => { const u = e.target.closest("[data-usage]"); if (u) return previewUsage(u.dataset.usage); const b = e.target.closest("[data-s]"); if (b) { st = boardState.st = b.dataset.s; draw(); } };
   watchAll((x) => { all = x; draw(); });
+  watchCerts(() => { if (all.length) draw(); });
 }
 
 // ---------- 관리 (관리자) ----------

@@ -3,7 +3,8 @@ import * as C from "./config.js";
 import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
-  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site, canCancel, usageOverdue, usageDueAt
+  QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site, canCancel, usageOverdue, usageDueAt,
+  CERT_STATE, certFileRef, readCertFile, submitCert, certErrMsg
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -97,6 +98,12 @@ export function booking() {
       <label>이름 *<input name="name" required maxlength="20" autocomplete="off"></label>
       <fieldset><legend>3D프린터운용기능사 자격증 *</legend><div class="s-pills" id="certs">
         ${CERTS.map((c) => `<button type="button" class="pill ${draft.cert === c ? "on" : ""}" data-cert="${c}">${c}</button>`).join("")}</div></fieldset>
+      <div class="s-certup" id="certBox" ${draft.cert === "소지" ? "" : "hidden"}>
+        <b>자격증 취득확인서 제출 *</b>
+        <span>Q-Net 등에서 발급한 <b>취득확인서</b>(또는 자격증) 사진·PDF를 올려 주세요. 운영자가 확인하면 다음 예약부터는 다시 올리지 않아도 됩니다.</span>
+        <label class="s-shot"><input type="file" id="certFile" accept="image/*,application/pdf" hidden>📄 확인서 사진·PDF 선택</label>
+        <small class="hint" id="certName">이미 제출해 확인을 받았다면 비워 두어도 됩니다.</small>
+      </div>
 
       <h2 class="num"><i>2</i>방문 날짜 · 시간</h2>
       <div class="s-cal" id="dates"></div>
@@ -152,7 +159,8 @@ export function booking() {
     drawCal(); drawTimes();
   }).catch(() => {});
   const q = (id) => document.getElementById(id);
-  q("certs").onclick = (e) => { const b = e.target.closest("[data-cert]"); if (!b) return; draft.cert = b.dataset.cert; q("certs").querySelectorAll(".pill").forEach((p) => p.classList.toggle("on", p === b)); };
+  q("certs").onclick = (e) => { const b = e.target.closest("[data-cert]"); if (!b) return; draft.cert = b.dataset.cert; q("certs").querySelectorAll(".pill").forEach((p) => p.classList.toggle("on", p === b)); q("certBox").hidden = draft.cert !== "소지"; };
+  q("certFile").onchange = (e) => { const f = e.target.files[0]; q("certName").textContent = f ? `선택한 파일: ${f.name}` : "이미 제출해 확인을 받았다면 비워 두어도 됩니다."; };
   drawCal();
   q("dates").onclick = (e) => {
     const mv = e.target.closest("[data-mv]");
@@ -174,6 +182,10 @@ async function submitBooking(e) {
   if (!draft.time) return toast("방문 시간을 선택해 주세요.");
   if (!/^\d{4}$/.test(v("pin"))) return toast("비밀번호는 숫자 4자리입니다.");
   const sn = v("sn"), btn = document.getElementById("sb");
+  // 자격증 소지: 취득확인서 파일 (이미 제출·확인된 학번이면 생략 가능)
+  let certFile = null;
+  const picked = draft.cert === "소지" ? document.getElementById("certFile")?.files[0] : null;
+  if (picked) { try { certFile = await readCertFile(picked); } catch (err) { return toast(certErrMsg(err)); } }
   btn.disabled = true; btn.textContent = "신청 중…";
   try {
     const key = await pinKey(sn, v("pin"));
@@ -185,6 +197,10 @@ async function submitBooking(e) {
     else {
       try { await fb.setDoc(gRef, { uid: me.uid, studentNo: sn, key, createdAt: Date.now() }); }
       catch { first = true; }
+    }
+    if (draft.cert === "소지" && !certFile) {
+      const c = first ? null : await fb.getDoc(fb.doc(col.certs, sn)).catch(() => null);
+      if (!c || !c.exists() || c.data().status === "rejected") throw new Error("CERT");
     }
     // 1인 1일 최대 파일 수: 같은 날 이미 예약한 파일 수(취소·노쇼 제외)와 합산
     let dayUsed = 0;
@@ -220,12 +236,23 @@ async function submitBooking(e) {
       }
     });
     rememberSn(sn);
+    if (certFile) {
+      try {
+        const c = await fb.getDoc(fb.doc(col.certs, sn)).catch(() => null);
+        if (!(c && c.exists() && c.data().status === "approved")) await submitCert(sn, v("name"), certFile);
+      }
+      catch (err) { console.error(err); toast("예약은 완료됐지만 확인서를 올리지 못했습니다. 내 현황판에서 다시 올려 주세요."); location.hash = "#/my"; return; }
+    }
     toast("예약이 완료되었습니다.");
     location.hash = "#/my";
   } catch (err) {
     console.error(err);
     btn.disabled = false; btn.textContent = "예약 신청";
     if (err.message === "DAYMAX") return toast(err.left ? `${dateLabel(draft.date)}에 이미 ${err.dayUsed}개를 예약했습니다. 하루 최대 ${site.maxFiles}개라 ${err.left}개까지만 더 예약할 수 있습니다.` : `${dateLabel(draft.date)}에는 이미 하루 최대 ${site.maxFiles}개를 모두 예약했습니다.`);
+    if (err.message === "CERT") {
+      document.getElementById("certBox")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return toast("자격증 소지자는 취득확인서를 올려야 예약할 수 있습니다.");
+    }
     if (err.message === "USAGE") {
       rememberSn(sn);
       const el = document.getElementById("usageWarn"); if (el) { el.innerHTML = usageWarnHtml(err.late); el.scrollIntoView({ behavior: "smooth", block: "start" }); }
@@ -264,9 +291,28 @@ let myDate = ""; // "" = 전체
 export function my(sel) {
   const sn = mySn();
   if (!sn) { location.hash = "#/find"; return; }
-  shell(`<h1 class="s-h1 g">내 현황판</h1><p class="s-lead">학번 ${esc(sn)}의 예약·이용 기록입니다.</p><div id="filter"></div><div id="list"><p class="hint">불러오는 중…</p></div><div id="detail"></div>`);
-  let rows = [];
+  shell(`<h1 class="s-h1 g">내 현황판</h1><p class="s-lead">학번 ${esc(sn)}의 예약·이용 기록입니다.</p><div id="certSt"></div><div id="filter"></div><div id="list"><p class="hint">불러오는 중…</p></div><div id="detail"></div>`);
+  let rows = [], cert = undefined;
+  // 자격증 취득확인서 상태 (소지로 예약했거나 제출한 적이 있을 때만)
+  const drawCert = () => {
+    const el = document.getElementById("certSt"); if (!el || cert === undefined) return;
+    const need = rows.some((r) => r.cert === "소지" && !["canceled"].includes(r.status));
+    if (!cert && !need) { el.innerHTML = ""; return; }
+    const st = cert?.status, up = !cert || st === "rejected";
+    el.innerHTML = `<div class="s-card s-certst ${st || "none"}"><div><b>자격증 취득확인서</b> <span class="badge">${st ? CERT_STATE[st] : "미제출"}</span></div>
+      ${st === "rejected" ? `<p class="err">반려되었습니다${cert.note ? `: ${esc(cert.note)}` : ""}. 다시 올려 주세요.</p>` : ""}
+      ${st === "pending" ? `<p class="hint">운영자가 확인 중입니다. 방문 때 실물 확인을 요청할 수 있습니다.</p>` : ""}
+      ${up ? `<label class="s-shot"><input type="file" id="certRe" accept="image/*,application/pdf" hidden>📄 취득확인서 사진·PDF 올리기</label>` : ""}</div>`;
+    const inp = document.getElementById("certRe");
+    if (inp) inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return;
+      try { await submitCert(sn, rows[0]?.name || "", await readCertFile(f)); toast("확인서를 올렸습니다."); }
+      catch (err) { console.error(err); toast(certErrMsg(err)); }
+    };
+  };
+  unsubs.push(fb.onSnapshot(fb.doc(col.certs, sn), (d) => { cert = d.exists() ? d.data() : null; drawCert(); }, () => { cert = null; drawCert(); }));
   const render = () => {
+    drawCert();
     const list = document.getElementById("list"), filter = document.getElementById("filter");
     if (!list) return;
     const dates = [...new Set(rows.map((r) => r.date))].sort().reverse();

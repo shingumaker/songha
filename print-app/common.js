@@ -19,7 +19,7 @@ export const col = {
   req: collection(db, "printRequests"), counts: collection(db, "printCounts"), students: collection(db, "printStudents"),
   grants: collection(db, "printGrants"), staff: collection(db, "printStaff"), printers: collection(db, "printPrinters"),
   qna: collection(db, "printQna"), memos: collection(db, "printMemos"),
-  notes: collection(db, "printNotes"), days: collection(db, "printDayCounts") // 예약별 비고 (운영자 전용, 학생은 읽을 수 없음)
+  notes: collection(db, "printNotes"), days: collection(db, "printDayCounts"), certs: collection(db, "printCerts") // 예약별 비고 (운영자 전용, 학생은 읽을 수 없음)
 };
 export const qnaPrivRef = (id) => doc(db, "printQna", id, "priv", "info");
 export const qnaStlOf = (id) => collection(db, "printQna", id, "stl");
@@ -292,3 +292,25 @@ export function downloadZip(list, zipName) {
   a.href = URL.createObjectURL(blob); a.download = zipName; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+
+// 3D프린터운용기능사 취득확인서: printCerts/{학번} = 상태(가벼움), printCerts/{학번}/file/main = 파일
+export const CERT_STATE = { pending: "확인 대기", approved: "확인 완료", rejected: "반려" };
+export const certFileRef = (sn) => doc(db, "printCerts", sn, "file", "main");
+export const CERT_PDF_MAX = 650 * 1024;
+export async function readCertFile(file) {
+  if (file.type === "application/pdf") {
+    if (file.size > CERT_PDF_MAX) throw new Error("PDFBIG");
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+    return { kind: "pdf", data };
+  }
+  if (!file.type.startsWith("image/")) throw new Error("TYPE");
+  return { kind: "image", data: await compressImage(file) };
+}
+// 학생이 제출: 파일 + 상태(확인 대기)를 한 번에
+export async function submitCert(sn, name, f) {
+  const b = writeBatch(db);
+  b.set(certFileRef(sn), { kind: f.kind, data: f.data, uploadedAt: Date.now() });
+  b.set(doc(db, "printCerts", sn), { status: "pending", kind: f.kind, name: String(name || "").slice(0, 20), uploadedAt: Date.now() });
+  await b.commit();
+}
+export const certErrMsg = (e) => (e.message === "PDFBIG" ? "PDF는 650KB 이하만 올릴 수 있습니다. 사진(캡처)으로 올려 주세요." : e.message === "TYPE" ? "사진 또는 PDF 파일만 올릴 수 있습니다." : "확인서를 올리지 못했습니다.");

@@ -359,3 +359,15 @@ button.o-thumb { padding: 0; border: 0; background: none; cursor: zoom-in; }
 .o-foldbtn span { color: #6B7280; font-size: 13px; }
 .o-foldbtn i { margin-left: auto; font-style: normal; font-size: 13px; color: #1F9E7E; font-weight: 700; }
 .o-fold #ns:not([hidden]) { margin-top: 12px; }
+/* 자격증 취득확인서 */
+.o-ctag { margin-left: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid #E5E7EB; background: #F3F4F6; font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap; vertical-align: middle; }
+.o-ctag.pending { background: #FEF3C7; border-color: #F59E0B; color: #92400E; }
+.o-ctag.approved { background: #DCFCE7; border-color: #86EFAC; color: #166534; }
+.o-ctag.rejected, .o-ctag.none { background: #FEE2E2; border-color: #FCA5A5; color: #991B1B; }
+.o-ctag.none { cursor: default; }
+.pv-img.cert { background: #F3F4F6; }
+.o-pdf { padding: 40px; text-align: center; display: grid; gap: 10px; justify-items: center; }
+.s-certup { display: grid; gap: 8px; padding: 12px; border: 2px dashed #1F9D7F; border-radius: 12px; background: #F0FBF7; }
+.s-certup[hidden] { display: none; }
+.s-certst { gap: 8px; }
+.s-certst.pending { border-color: #F59E0B; } .s-certst.rejected, .s-certst.none { border-color: #B3261E; } .s-certst.approved { border-color: #1F9D7F; }
