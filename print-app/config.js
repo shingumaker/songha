@@ -51,7 +51,7 @@ export const PRINTERS = [
 
 // 방문 예약 시간(1시간 단위)과 시간당 출력 가능 파일 수(관리자 화면에서 조정 가능, 이 값은 기본값)
 export const SLOTS = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"];
-export const DEFAULT_CAPACITY_PER_HOUR = 10;
+export const DEFAULT_CAPACITY_PER_HOUR = 5; // 시간당 예약 인원 (예약 1건 = 1명)
 export const MAX_FILES_PER_BOOKING = 5;
 // 예약 시간 이후 몇 분이 지나면 노쇼 처리 가능
 export const NO_SHOW_MINUTES = 30;
@@ -59,6 +59,11 @@ export const NO_SHOW_MINUTES = 30;
 export const CANCEL_MINUTES = 10;
 // 수령 후 활용 사진 등록 기한(일). 넘기면 다음 예약 전에 활용 사진을 먼저 올려야 함 (관리 화면에서 변경)
 export const USAGE_DAYS = 7;
+// 하루 파일 수: 기본 5개까지 일반 예약, 넘으면 '출력 대기'로 접수(최대 DAY_HARD개)
+export const DAY_FILES = 5;
+export const DAY_HARD = 10;
+// 학기별 노쇼 N회 이상이면 예약 불가 (학기 시작일은 관리 화면에서, 비우면 3/1·9/1 자동)
+export const NOSHOW_LIMIT = 3;
 
 // 오늘부터 며칠 뒤까지 예약을 받을지
 export const BOOKING_DAYS_AHEAD = 14;

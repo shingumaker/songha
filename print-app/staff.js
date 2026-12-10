@@ -5,7 +5,7 @@ import {
   toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
   newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, noShowDue, slotAt, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob,
   photoName, viewPhotos, downloadZip, usageOverdue, usageDueAt,
-  CERT_STATE, certFileRef, downloadDataUrl, fileList
+  CERT_STATE, certFileRef, downloadDataUrl, fileList, isFileErr, semesterNoShows, semesterStart
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -50,6 +50,37 @@ async function openCert(sn, name) {
   const op = box.querySelector("[data-open]"); if (op) op.onclick = () => window.open(URL.createObjectURL(blob()), "_blank");
 }
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-cert-sn]"); if (b && !b.disabled) openCert(b.dataset.certSn, b.dataset.certName); });
+// 노쇼: 이번 학기 학생별 횟수 · 건별 '노쇼 취소' (콘솔·관리 화면 공용)
+function noShowSummary(all) {
+  const from = semesterStart(), list = semesterNoShows(all), by = {};
+  list.forEach((r) => { (by[r.studentNo] ||= { name: r.name, sn: r.studentNo, list: [] }).list.push(r); });
+  const rows = Object.values(by).sort((a, b) => b.list.length - a.list.length);
+  const blocked = rows.filter((x) => x.list.length >= site.noShowLimit).length;
+  const html = `<p class="o-muted">이번 학기(${dateLabel(from)}부터) 기준 · ${site.noShowLimit}회 이상이면 이번 학기 예약 불가 · 실제로 왔거나 사유가 있으면 '노쇼 취소'</p>` + (rows.length ? `<table class="o-table"><thead><tr><th>학번</th><th>이름</th><th>이번 학기</th><th>노쇼 예약</th></tr></thead><tbody>
+    ${rows.map((x) => `<tr><td>${esc(x.sn)}</td><td>${esc(x.name)}</td><td><b class="${x.list.length >= site.noShowLimit ? "o-warn" : ""}">${x.list.length}회${x.list.length >= site.noShowLimit ? " · 예약 불가" : ""}</b></td>
+      <td>${x.list.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).map((r) => `<div class="o-nsrow"><span>${dateLabel(r.date)} ${esc(r.time || "")} · ${esc(actorLabel((r.history || []).slice(-1)[0]?.by))}</span><button type="button" class="o-btn small" data-nsx="${esc(r.id)}">노쇼 취소</button></div>`).join("")}</td></tr>`).join("")}</tbody></table>` : `<p class="o-muted">이번 학기 노쇼 기록이 없습니다.</p>`);
+  return { rows, total: list.length, blocked, html };
+}
+async function cancelNoShow(id) {
+  const box = document.createElement("div");
+  box.className = "o-modal";
+  box.innerHTML = `<form class="o-modal-in o-form"><b>노쇼 취소</b>
+    <label class="o-radio"><input type="radio" name="to" value="onsite" checked>실제로 방문함 → '현장 요청서 작성' 단계로</label>
+    <label class="o-radio"><input type="radio" name="to" value="canceled">사유 인정 → '취소'로 처리 (노쇼 횟수에서 빠짐)</label>
+    <label>사유 *<input name="why" required maxlength="100" placeholder="예: 지각 방문 후 정상 이용, 시스템 오류"></label>
+    <div class="o-row"><button class="o-btn primary">노쇼 취소</button><button type="button" class="o-btn" data-x>닫기</button></div></form>`;
+  box.onclick = (e) => { if (e.target === box || e.target.closest("[data-x]")) box.remove(); };
+  box.querySelector("form").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, to = f.to.value, why = f.why.value.trim();
+    try {
+      await fb.writeBatch(db).update(fb.doc(col.req, id), { status: to, noShowVoid: { why, by: actor(), at: Date.now() }, updatedAt: Date.now(), history: hist(to, `노쇼 취소: ${why}`) }).commit();
+      toast(to === "onsite" ? "노쇼를 취소하고 요청서 작성 단계로 바꿨습니다." : "노쇼를 취소(사유 인정)했습니다."); box.remove();
+    } catch (err) { console.error(err); toast("처리하지 못했습니다."); }
+  };
+  document.body.appendChild(box); box.querySelector("[name=why]").focus();
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-nsx]"); if (b) cancelNoShow(b.dataset.nsx); });
 const nameLink = (r) => `<a class="o-name" href="#/staff/record/${esc(r.id)}">${esc(r.name)}</a>`;
 
 // 휴대폰에서 표를 카드로 보여 주기 위해 각 칸에 머리글 이름을 붙임 (CSS가 사용)
@@ -109,9 +140,10 @@ const badge = (s) => `<span class="o-badge ob-${s}">${STATUS[s]?.label || s}</sp
 // 휴대폰 화면: 예약 목록을 한눈에 보는 짧은 카드로
 const isNarrow = () => window.matchMedia("(max-width: 640px)").matches;
 const mCard = (r, { head, sub, extra = "", actions = "", past = false }) => `<div class="m-item${past ? " o-past" : ""}">
-  <div class="m-top"><b>${head}</b>${badge(r.status)}</div>
+  <div class="m-top"><b>${head}</b>${badge(r.status)}${waitTag(r)}</div>
   <div class="m-mid"><b>${nameLink(r)}</b> <span>${esc(r.studentNo)}</span> · 파일 ${Number(r.files) || 0}개 · 자격증 ${esc(r.cert || "-")}${certTag(r)}</div>
   ${sub ? `<div class="m-sub">${sub}</div>` : ""}${extra}${actions.trim() ? `<div class="m-act">${actions}</div>` : ""}</div>`;
+const waitTag = (r) => (r.overDay && ["booked", "onsite", "printing"].includes(r.status) ? ` <span class="o-wait" title="하루 기본 파일 수를 넘어 출력 대기로 접수">출력 대기</span>` : "");
 const hist = (status, memo = "") => fb.arrayUnion({ status, at: Date.now(), by: actor(), memo });
 
 // ---------- 로그인 ----------
@@ -209,17 +241,15 @@ export function console_() {
     if (document.activeElement?.dataset?.note) { /* 비고 입력 중: 다시 그리지 않음 */ }
     else if (isNarrow()) document.getElementById("t").innerHTML = td.length ? `<div class="m-list">${td.map((r) => mCard(r, { head: esc(r.time) + (isPast(r) ? ` <small class="o-muted">지난 시간</small>` : ""), past: isPast(r), extra: `<div class="m-note">${noteIn(r)}</div>`, actions: acts(r) })).join("")}</div>` : `<p class="o-muted">오늘 예약이 없습니다.</p>`;
     else document.getElementById("t").innerHTML = td.length ? `<table class="o-table"><thead><tr><th>시간</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>상태</th><th>비고</th><th></th></tr></thead><tbody>
-      ${td.map((r) => `<tr class="${isPast(r) ? "o-past" : ""}"><td>${esc(r.time)}${isPast(r) ? ` <small class="o-muted">지남</small>` : ""}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}${certTag(r)}</td><td>${r.files}</td><td>${badge(r.status)}</td>
+      ${td.map((r) => `<tr class="${isPast(r) ? "o-past" : ""}"><td>${esc(r.time)}${isPast(r) ? ` <small class="o-muted">지남</small>` : ""}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}${certTag(r)}</td><td>${r.files}</td><td>${badge(r.status)}${waitTag(r)}</td>
       <td><input class="o-note" data-note="${esc(r.id)}" value="${esc(noteOf(r))}" maxlength="200" placeholder="비고 입력" aria-label="${esc(r.name)} 비고"></td>
       <td class="o-actions">${r.status === "booked" ? `<button class="o-btn small primary" data-onsite="${r.id}">방문·요청서 작성</button><button class="o-btn small" data-noshow="${r.id}">노쇼</button>` : ""}
       ${["onsite", "printing"].includes(r.status) ? `<a class="o-btn small primary" href="#/staff/record/${esc(r.id)}">이용기록 입력</a>` : ""}
       ${r.status === "done" ? `<button class="o-btn small" data-recv="${r.id}">수령 처리</button>` : ""}
       ${PHOTO_ADD_STATUS.includes(r.status) ? `<a class="o-btn small" href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="o-muted">오늘 예약이 없습니다.</p>`;
-    const ns = {}; all.filter((r) => r.status === "noshow").forEach((r) => { (ns[r.studentNo] ||= { name: r.name, sn: r.studentNo, list: [] }).list.push(r); });
-    const nsRows = Object.values(ns).sort((a, b) => b.list.length - a.list.length);
-    document.getElementById("nsCnt").textContent = nsRows.length ? `${nsRows.length}명 · ${nsRows.reduce((a, x) => a + x.list.length, 0)}건` : "없음";
-    document.getElementById("ns").innerHTML = nsRows.length ? `<table class="o-table"><thead><tr><th>학번</th><th>이름</th><th>누적</th><th>최근</th><th>처리</th></tr></thead><tbody>
-      ${nsRows.map((x) => { const l = x.list.sort((a, b) => b.updatedAt - a.updatedAt)[0]; return `<tr><td>${esc(x.sn)}</td><td>${esc(x.name)}</td><td><b class="${x.list.length >= 2 ? "o-warn" : ""}">${x.list.length}회</b></td><td>${dateLabel(l.date)} ${esc(l.time)}</td><td>${esc(actorLabel((l.history || []).slice(-1)[0]?.by))}</td></tr>`; }).join("")}</tbody></table>` : `<p class="o-muted">노쇼 기록이 없습니다.</p>`;
+    const nsx = noShowSummary(all);
+    document.getElementById("nsCnt").textContent = nsx.rows.length ? `이번 학기 ${nsx.rows.length}명 · ${nsx.total}건${nsx.blocked ? ` · 예약 불가 ${nsx.blocked}명` : ""}` : "이번 학기 없음";
+    document.getElementById("ns").innerHTML = nsx.html;
   };
   $app().onchange = async (e) => {
     const n = e.target.closest("[data-note]"); if (!n) return;
@@ -265,7 +295,7 @@ const thumbRow = (list, offset = 0) => `<div class="o-thumbs">${list.map((p, i) 
 export function record(id) {
   let pickedInit = false;
   // picked[i] = 파일 i+1을 출력하는 프린터 번호 (아직 없으면 null), names[i] = 파일 이름
-  let names = [];
+  let names = [], errs = [];
   let r = null, printers = [], picked = [], renderedStatus = null, opNow = "", noteText = "", photos = [];
   const shots = makeShots(() => Math.max(0, C.MAX_PHOTOS - photos.filter((p) => p.kind === "done").length));
   shell(`<div id="rc"><p class="o-muted">불러오는 중…</p></div>`, true);
@@ -290,6 +320,7 @@ export function record(id) {
     if (!pickedInit) {
       picked = Array.from({ length: r.files }, (_, i) => rec.printers?.[i] ?? null);
       names = Array.from({ length: r.files }, (_, i) => rec.fileNames?.[i] || "");
+      errs = Array.from({ length: r.files }, (_, i) => rec.fileErrors?.[i] || "");
       pickedInit = true;
     }
     // 출력 중 장비 옮기기: 이 예약이 쓰던 프린터(출력 중)도 목록에 보이게
@@ -308,7 +339,7 @@ export function record(id) {
     if (document.getElementById("rph") && renderedStatus === r.status) return;
     renderedStatus = r.status;
     const editOnly = AFTER_DONE.includes(r.status), form = FORM_STATUS.includes(r.status);
-    document.getElementById("rc").innerHTML = `<div class="o-head"><div class="o-row"><a class="o-btn small" href="${listHash()}">← 목록으로</a><h1>${form ? (editOnly ? "이용기록" : "이용기록 입력") : "예약 정보"}</h1></div>${badge(r.status)}</div>
+    document.getElementById("rc").innerHTML = `<div class="o-head"><div class="o-row"><a class="o-btn small" href="${listHash()}">← 목록으로</a><h1>${form ? (editOnly ? "이용기록" : "이용기록 입력") : "예약 정보"}</h1></div>${badge(r.status)}${waitTag(r)}</div>
     <div class="o-info"><span>예약 <b>${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}</b></span><span>학번 <b>${esc(r.studentNo)}</b></span><span>이름 <b>${esc(r.name)}</b></span><span>자격증 <b>${esc(r.cert)}</b><span id="rcert">${certTag(r)}</span></span><span>파일 <b>${r.files}개</b></span>${rec.operator ? `<span>출력 담당 <b>${esc(rec.operator)}</b></span>` : ""}${noteText || r.staffNote ? `<span>비고 <b>${esc(noteText || r.staffNote)}</b></span>` : ""}${usageOverdue(r) ? `<span class="o-warn">활용 사진 기한 지남 (다음 예약 전 등록 필요)</span>` : ""}</div>
     <section class="o-card" id="rph"><p class="o-muted">사진 불러오는 중…</p></section>
     ${form ? `<form class="o-card o-form" id="rf">
@@ -322,10 +353,11 @@ export function record(id) {
         <label>출력 시작<input name="start" type="time" value="${esc(rec.start || "")}"></label>
         <label>출력 종료(예정)<input name="end" type="time" value="${esc(rec.end || "")}"></label>
       </div>
-      <h2>사용 장비 <small class="o-muted">파일 1개 = 프린터 1대 · <span id="pcount">${full().length}/${r.files} 선택</span> · 아래 프린터를 누르면 빈 파일에 차례로 배정</small></h2>
+      <h2>사용 장비 <small class="o-muted">파일 1개 = 프린터 1대 · 파일 오류면 '출력 불가' 선택 · <span id="pcount">${full().length}/${r.files} 선택</span> · 아래 프린터를 누르면 빈 파일에 차례로 배정</small></h2>
       <div class="o-files" id="ff">${names.map((nm, i) => `<div class="o-file"><b>파일 ${i + 1}</b>
         <input data-fname="${i}" value="${esc(nm)}" maxlength="60" placeholder="파일 이름 (예: 담장${i + 1}.stl)" aria-label="파일 ${i + 1} 이름">
-        <select data-slot="${i}" aria-label="파일 ${i + 1} 프린터"></select></div>`).join("")}</div>
+        <select data-slot="${i}" aria-label="파일 ${i + 1} 프린터"></select>
+        <input class="o-ferr" data-ferr="${i}" value="${esc(errs[i])}" maxlength="100" placeholder="출력 오류 사유 (선택, 학생에게 보임)" aria-label="파일 ${i + 1} 오류 사유" hidden></div>`).join("")}</div>
       <div class="o-printers" id="pp">${chips}</div>
       ${r.status === "printing" ? `<div class="o-row o-move" id="moveBox" ${moved ? "" : "hidden"}><span>장비를 옮겼나요? 바뀐 장비로 저장하면 이전 장비는 '사용 가능', 새 장비는 '출력 중'이 됩니다.</span><button type="button" class="o-btn primary" id="moveBtn">장비 변경 저장</button><button type="button" class="o-btn" id="moveUndo">되돌리기</button></div>
       <p class="o-muted o-movehint">출력 중 다른 프린터로 옮겼다면 장비를 다시 골라 '장비 변경 저장'을 누르세요.</p>` : ""}
@@ -339,7 +371,7 @@ export function record(id) {
       <label>메모 <small class="o-muted">개인정보 금지</small><textarea name="memo" rows="2">${esc(rec.memo || "")}</textarea></label>
       <label class="o-check"><input type="checkbox" name="signed" ${rec.signed ? "checked" : ""} required>학생이 현장 요청서를 작성·서명했고 내용이 일치합니다.</label>
       <div class="o-row o-savebar"><button class="o-btn primary">${editOnly ? "기록 수정 저장" : "출력 완료 · 이용기록 저장"}</button>${editOnly ? "" : `<button type="button" class="o-btn" id="saveOnly">임시 저장</button>`}<a class="o-btn ghost" href="${listHash()}">목록으로</a></div>
-    </form>` : `<p class="o-muted">${r.status === "booked" ? "아직 방문 전입니다. 콘솔에서 '방문·요청서 작성'을 누르면 이용기록을 입력할 수 있습니다." : "이용기록이 없는 예약입니다."}</p>`}`;
+    </form>` : `<p class="o-muted">${r.status === "booked" ? "아직 방문 전입니다. 콘솔에서 '방문·요청서 작성'을 누르면 이용기록을 입력할 수 있습니다." : r.status === "noshow" ? `노쇼로 처리된 예약입니다. 실제로 방문했거나 사유가 있으면 <button type="button" class="o-btn small" data-nsx="${esc(r.id)}">노쇼 취소</button>` : "이용기록이 없는 예약입니다."}</p>`}`;
     document.getElementById("rph").onclick = (e) => { const b = e.target.closest("[data-pv]"); if (b) viewPhotos(photos, Number(b.dataset.pv)); };
     drawPhotos();
     if (form) { bind(); syncFiles(avail); }
@@ -347,18 +379,21 @@ export function record(id) {
   const formData = () => {
     const f = new FormData(document.getElementById("rf")), v = (k) => String(f.get(k) || "").trim();
     return { dept: v("dept"), title: v("title"), purpose: v("purpose"), material: v("material"), qty: Number(v("qty")) || 1, start: v("start"), end: v("end"),
-      result: v("result"), memo: v("memo"), signed: !!f.get("signed"), printers: ready() ? [...picked] : full(), fileNames: names.map((x) => x.trim()), operator: opNow || r.record?.operator || "", by: actor(), at: Date.now() };
+      result: v("result"), memo: v("memo"), signed: !!f.get("signed"), printers: ready() ? [...picked] : full(), fileNames: names.map((x) => x.trim()), fileErrors: errs.map((x, i) => (picked[i] === 0 ? x.trim() : "")), operator: opNow || r.record?.operator || "", by: actor(), at: Date.now() };
   };
   const full = () => picked.filter((n) => n != null), ready = () => full().length === r.files;
   // 파일별 프린터 선택 상자: 다른 파일이 쓰는 프린터는 빼고 보여 줌
   const syncFiles = (avail) => {
     document.querySelectorAll("#ff [data-slot]").forEach((sel) => {
       const i = Number(sel.dataset.slot), cur = picked[i];
-      sel.innerHTML = `<option value="">프린터 선택</option>` + avail.filter((p) => p.no === cur || !picked.includes(p.no)).map((p) => `<option value="${p.no}" ${p.no === cur ? "selected" : ""}>${esc(p.name)} 사용</option>`).join("");
-      sel.classList.toggle("on", cur != null);
+      sel.innerHTML = `<option value="">프린터 선택</option>` + avail.filter((p) => p.no === cur || !picked.includes(p.no)).map((p) => `<option value="${p.no}" ${p.no === cur ? "selected" : ""}>${esc(p.name)} 사용</option>`).join("")
+        + `<option value="0" ${cur === 0 ? "selected" : ""}>출력 불가 · 파일 오류(반려)</option>`;
+      sel.classList.toggle("on", cur > 0);
+      sel.classList.toggle("err", cur === 0);
+      const e = document.querySelector(`#ff [data-ferr="${i}"]`); if (e) e.hidden = cur !== 0;
     });
   };
-  const setPrinters = (batch, status) => picked.forEach((no, i) => no != null && batch.set(fb.doc(col.printers, `p${no}`), status === "busy"
+  const setPrinters = (batch, status) => picked.forEach((no, i) => no > 0 && batch.set(fb.doc(col.printers, `p${no}`), status === "busy"
     ? { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, fileName: names[i] || "", endAt: formData().end, operator: opNow || r.record?.operator || "", updatedAt: Date.now(), by: actor() }
     : { status: "ok", updatedAt: Date.now(), by: actor() }));
   // 고른 사진 올리기 (임시 저장 · 완료 저장 · 기록 수정 모두)
@@ -381,17 +416,20 @@ export function record(id) {
       draw();
     };
     const ff = document.getElementById("ff");
-    ff.oninput = (e) => { const t = e.target.closest("[data-fname]"); if (t) names[Number(t.dataset.fname)] = t.value; };
+    ff.oninput = (e) => {
+      const t = e.target.closest("[data-fname]"); if (t) names[Number(t.dataset.fname)] = t.value;
+      const er = e.target.closest("[data-ferr]"); if (er) errs[Number(er.dataset.ferr)] = er.value;
+    };
     ff.onchange = (e) => { const t = e.target.closest("[data-slot]"); if (!t) return; picked[Number(t.dataset.slot)] = t.value ? Number(t.value) : null; draw(); };
     const mb = document.getElementById("moveBtn");
     if (mb) mb.onclick = async () => {
       if (!ready()) return toast(`파일 ${r.files}개 모두 프린터를 정해 주세요.`);
-      const old = r.record?.printers || [], off = old.filter((n) => !picked.includes(n)), on = picked.filter((n) => !old.includes(n));
+      const old = r.record?.printers || [], off = old.filter((n) => n > 0 && !picked.includes(n)), on = picked.filter((n) => n > 0 && !old.includes(n));
       const desc = on.length || off.length ? `${off.map((n) => n + "번").join(",")} → ${on.map((n) => n + "번").join(",")}` : "파일·프린터 배정 변경";
       const b = fb.writeBatch(db), op = r.record?.operator || "";
       off.forEach((no) => b.set(fb.doc(col.printers, `p${no}`), { status: "ok", updatedAt: Date.now(), by: actor() }));
-      picked.forEach((no, i) => b.set(fb.doc(col.printers, `p${no}`), { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, fileName: names[i] || "", endAt: formData().end, operator: op, updatedAt: Date.now(), by: actor() }));
-      b.update(fb.doc(col.req, r.id), { "record.printers": [...picked], "record.fileNames": names.map((x) => x.trim()), updatedAt: Date.now(), history: hist("printing", `장비 변경 ${desc}`) });
+      picked.forEach((no, i) => no > 0 && b.set(fb.doc(col.printers, `p${no}`), { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, fileName: names[i] || "", endAt: formData().end, operator: op, updatedAt: Date.now(), by: actor() }));
+      b.update(fb.doc(col.req, r.id), { "record.printers": [...picked], "record.fileNames": names.map((x) => x.trim()), "record.fileErrors": errs.map((x, i) => (picked[i] === 0 ? x.trim() : "")), updatedAt: Date.now(), history: hist("printing", `장비 변경 ${desc}`) });
       mb.disabled = true;
       try { await b.commit(); toast(`장비를 바꿨습니다: ${desc}`); }
       catch (err) { console.error(err); toast("장비를 바꾸지 못했습니다."); }
@@ -405,7 +443,7 @@ export function record(id) {
       const op = await pickOperator(r.record?.operator); if (!op) return;
       opNow = op;
       const b = fb.writeBatch(db);
-      b.update(fb.doc(col.req, r.id), { status: "printing", record: formData(), updatedAt: Date.now(), history: hist("printing", `${picked.map((n, i) => `${n}번${names[i] ? " " + names[i].trim() : ""}`).join(", ")} · 담당 ${op}`) });
+      b.update(fb.doc(col.req, r.id), { status: "printing", record: formData(), updatedAt: Date.now(), history: hist("printing", `${picked.map((n, i) => (n === 0 ? `${names[i]?.trim() || "파일" + (i + 1)} 출력 오류(반려)` : `${n}번${names[i] ? " " + names[i].trim() : ""}`)).join(", ")} · 담당 ${op}`) });
       setPrinters(b, "busy");
       try { await b.commit(); toast("출력을 시작했습니다."); } catch (e) { console.error(e); toast("저장하지 못했습니다."); }
     };
@@ -434,7 +472,7 @@ export function record(id) {
           b.update(fb.doc(col.req, r.id), { status: "done", record: fd, donePhotoCount: doneCount() + n, doneAt: Date.now(), updatedAt: Date.now(), history: hist("done", fd.result) });
           setPrinters(b, "ok");
           // 장비를 옮기고 '장비 변경 저장'을 안 눌렀어도 이전 장비까지 '사용 가능'으로
-          (r.record?.printers || []).filter((n) => !picked.includes(n)).forEach((no) => b.set(fb.doc(col.printers, `p${no}`), { status: "ok", updatedAt: Date.now(), by: actor() }));
+          (r.record?.printers || []).filter((n) => n > 0 && !picked.includes(n)).forEach((no) => b.set(fb.doc(col.printers, `p${no}`), { status: "ok", updatedAt: Date.now(), by: actor() }));
         }
         await b.commit();
         toast(editOnly ? (n ? `기록을 저장했습니다. 사진 ${n}장을 올렸습니다.` : "기록을 저장했습니다.") : "이용기록을 저장했습니다.");
@@ -609,15 +647,22 @@ export function surveyPage() {
 function memoBoard() {
   const box = document.getElementById("memoBox"), ml = document.getElementById("ml");
   const mine = (x) => x.byEmail === me.email;
-  const render = (list) => {
-    ml.innerHTML = list.length ? list.map((m) => `<article class="o-memo" data-m="${esc(m.id)}">
+  let showOld = false;
+  const one = (m) => `<article class="o-memo" data-m="${esc(m.id)}">
       <div class="o-prow"><b>${esc(actorLabel(m.by))}</b><small class="o-muted">${fmtTime(m.createdAt)}${m.updatedAt ? " · 수정됨" : ""}</small>
         <span class="o-actions">${mine(m) || isAdmin() ? `<button type="button" class="o-btn small ghost" data-medit>수정</button><button type="button" class="o-btn small ghost" data-mdel>삭제</button>` : ""}</span></div>
       <p class="o-memo-text">${esc(m.text)}</p>
       <div class="o-comments">${(m.comments || []).map((c, i) => `<div class="o-comment"><b>${esc(actorLabel(c.by))}</b> <span>${esc(c.text)}</span> <small class="o-muted">${fmtTime(c.at)}</small>
         ${c.byEmail === me.email || isAdmin() ? `<button type="button" class="o-btn small ghost" data-cdel="${i}">삭제</button>` : ""}</div>`).join("")}</div>
       <form class="o-cform"><input name="c" maxlength="500" placeholder="댓글 달기" required><button class="o-btn small">등록</button></form>
-    </article>`).join("") : `<p class="o-muted">메모가 없습니다.</p>`;
+    </article>`;
+  // 오늘 메모는 펼쳐서, 이전 메모는 토글로 날짜별
+  const render = (list) => {
+    const td = today(), now = list.filter((m) => ymd(new Date(m.createdAt)) === td), old = list.filter((m) => ymd(new Date(m.createdAt)) !== td);
+    const byDay = {}; old.forEach((m) => { (byDay[ymd(new Date(m.createdAt))] ||= []).push(m); });
+    ml.innerHTML = (now.length ? now.map(one).join("") : `<p class="o-muted">오늘 남긴 주의사항이 없습니다.</p>`)
+      + (old.length ? `<button type="button" class="o-foldbtn o-oldbtn" data-mold aria-expanded="${showOld}"><b>이전 주의사항·메모</b><span>${old.length}건</span><i>${showOld ? "접기 ▴" : "펼치기 ▾"}</i></button>
+        ${showOld ? `<div class="o-oldmemos">${Object.keys(byDay).sort().reverse().map((d) => `<h3 class="o-sub">${dateLabel(d)}</h3>${byDay[d].map(one).join("")}`).join("")}</div>` : ""}` : "");
   };
   let memos = [];
   unsubs.push(fb.onSnapshot(fb.query(col.memos, fb.orderBy("createdAt", "desc")), (q) => { memos = q.docs.map((d) => d.data()); render(memos); },
@@ -638,6 +683,7 @@ function memoBoard() {
     catch { toast("댓글을 달지 못했습니다."); }
   });
   box.addEventListener("click", async (e) => {
+    if (e.target.closest("[data-mold]")) { showOld = !showOld; render(memos); return; }
     const m = e.target.closest("[data-m]"); if (!m) return;
     const memo = memos.find((x) => x.id === m.dataset.m); if (!memo) return;
     const ref = fb.doc(col.memos, memo.id);
@@ -785,7 +831,7 @@ export function board() {
     }
     document.getElementById("tb").innerHTML = `<table class="o-table"><thead><tr><th>예약</th><th>학번</th><th>이름</th><th>자격증</th><th>파일</th><th>장비</th><th>출력물</th><th>상태</th><th>만족도</th><th></th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${r.date ? dateLabel(r.date) : "-"} ${esc(r.time || "")}</td><td>${esc(r.studentNo)}</td><td>${nameLink(r)}</td><td>${esc(r.cert)}${certTag(r)}</td><td>${r.files}</td>
-      <td>${fileList(r.record).map((x) => `<span class="o-fl">${esc(x)}</span>`).join("")}</td><td>${esc(r.record?.title || "")}</td><td>${badge(r.status)}${usageOverdue(r) ? ` <small class="o-warn">활용 기한 지남</small>` : ""}</td><td>${r.survey ? "★" + r.survey.rating : ""}</td>
+      <td>${fileList(r.record).map((x, i) => `<span class="o-fl ${isFileErr(r.record, i) ? "err" : ""}">${esc(x)}</span>`).join("")}</td><td>${esc(r.record?.title || "")}</td><td>${badge(r.status)}${waitTag(r)}${usageOverdue(r) ? ` <small class="o-warn">활용 기한 지남</small>` : ""}</td><td>${r.survey ? "★" + r.survey.rating : ""}</td>
       <td class="o-actions">${r.usagePhotoCount ? `<button type="button" class="o-btn small" data-usage="${esc(r.id)}">활용 사진</button>` : ""}${FORM_STATUS.includes(r.status) ? `<a href="#/staff/record/${esc(r.id)}">기록</a>` : ""}${PHOTO_ADD_STATUS.includes(r.status) ? `<a href="#/staff/photos/${esc(r.id)}">사진 추가</a>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="o-muted">기록이 없습니다.</td></tr>`}</tbody></table>`;
   };
   document.getElementById("q").oninput = (e) => { q = boardState.q = e.target.value.trim(); draw(); };
@@ -804,11 +850,17 @@ export function adminPage() {
       <button class="o-btn primary" id="xl">이용기록 엑셀(.xlsx)</button><button class="o-btn" id="hw">보고서 한글(.hwpx)</button><button class="o-btn" id="dx">보고서 Word(.docx)</button></div>
       <p class="o-muted">학생 개인정보가 포함됩니다. 메일 첨부·USB 이동을 피하고 사용 후 삭제하세요.</p></section>
     <section class="o-card"><h2>실적 통계</h2><div id="st"></div></section>
-    <section class="o-card"><h2>운영 설정</h2><div class="o-row"><label>시간당 예약 가능 파일 수 <input type="number" id="cap" min="1" max="23" style="width:80px"></label><button class="o-btn" id="capSave">저장</button></div>
+    <section class="o-card"><h2>운영 설정</h2><div class="o-row"><label>시간당 예약 인원 (명) <input type="number" id="cap" min="1" max="23" style="width:80px"></label><button class="o-btn" id="capSave">저장</button>
+      <button type="button" class="o-btn ghost" id="recount" title="앞으로의 예약을 1건=1명으로 다시 셉니다">시간별 예약 인원 다시 계산</button></div>
       <label class="o-check"><input type="checkbox" id="shared" ${isSharedDevice() ? "checked" : ""}>이 기기를 공용 PC로 사용</label></section>
+    <section class="o-card"><h2>노쇼 관리</h2><div id="nsAdmin"><p class="o-muted">불러오는 중…</p></div></section>
     <section class="o-card o-form"><h2>운영 값 · 목록 · 안내 문구 <small class="o-muted">저장하면 학생·운영자 화면에 바로 적용 (새로고침 시)</small></h2>
       <div class="o-sgrid">
-        <label>1인 1일 최대 파일 수 (1~${MAX_FILES_LIMIT})<input type="number" id="sMax" min="1" max="${MAX_FILES_LIMIT}"></label>
+        <label>1회 예약 최대 파일 수 (1~${MAX_FILES_LIMIT})<input type="number" id="sMax" min="1" max="${MAX_FILES_LIMIT}"></label>
+        <label>1인 하루 기본 파일 수 (넘으면 '출력 대기'로 접수)<input type="number" id="sDay" min="1" max="25"></label>
+        <label>1인 하루 최대 파일 수 (출력 대기 포함)<input type="number" id="sHard" min="1" max="25"></label>
+        <label>학기별 노쇼 몇 회부터 예약 불가<input type="number" id="sNsLim" min="1" max="20"></label>
+        <label>이번 학기 시작일 <small class="o-muted">비우면 3/1·9/1 자동</small><input type="date" id="sSem"></label>
         <label>예약 취소 가능 시간 (예약 시각 후 몇 분까지)<input type="number" id="sCancel" min="0" max="180"></label>
         <label>노쇼 자동 처리 기준 (예약 시각 후 몇 분)<input type="number" id="sNs" min="5" max="180"></label>
         <label>활용 사진 등록 기한 (수령 후 며칠, 넘기면 다음 예약 전 등록 필요)<input type="number" id="sUse" min="1" max="60"></label>
@@ -887,13 +939,16 @@ export function adminPage() {
     catch { toast("저장하지 못했습니다."); }
   };
   const fillSite = (x = site) => {
-    q("sMax").value = x.maxFiles; q("sNs").value = x.noShowMinutes; q("sCancel").value = x.cancelMinutes; q("sUse").value = x.usageDays; q("sHours").value = x.hours; q("sLoc").value = x.location; q("sCon").value = x.contact;
+    q("sMax").value = x.maxFiles; q("sDay").value = x.dayFiles; q("sHard").value = x.dayHard; q("sNsLim").value = x.noShowLimit; q("sSem").value = x.semesterStart || ""; q("sNs").value = x.noShowMinutes; q("sCancel").value = x.cancelMinutes; q("sUse").value = x.usageDays; q("sHours").value = x.hours; q("sLoc").value = x.location; q("sCon").value = x.contact;
     q("sKakao").value = x.kakaoUrl || ""; q("sMat").value = x.materials.join("\n"); q("sPur").value = x.purposes.join("\n");
   };
-  q("sReset").onclick = () => { fillSite({ maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, cancelMinutes: C.CANCEL_MINUTES, usageDays: C.USAGE_DAYS, hours: C.HOURS_TEXT, location: C.LOCATION, contact: C.CONTACT, kakaoUrl: C.KAKAO_CHANNEL_URL, materials: C.MATERIALS, purposes: C.PURPOSES }); toast("기본값을 채웠습니다. 저장해야 적용됩니다."); };
+  q("sReset").onclick = () => { fillSite({ maxFiles: C.MAX_FILES_PER_BOOKING, dayFiles: C.DAY_FILES, dayHard: C.DAY_HARD, noShowLimit: C.NOSHOW_LIMIT, semesterStart: "", noShowMinutes: C.NO_SHOW_MINUTES, cancelMinutes: C.CANCEL_MINUTES, usageDays: C.USAGE_DAYS, hours: C.HOURS_TEXT, location: C.LOCATION, contact: C.CONTACT, kakaoUrl: C.KAKAO_CHANNEL_URL, materials: C.MATERIALS, purposes: C.PURPOSES }); toast("기본값을 채웠습니다. 저장해야 적용됩니다."); };
   q("sSave").onclick = async () => {
     const maxFiles = Math.round(Number(q("sMax").value)), noShowMinutes = Math.round(Number(q("sNs").value));
-    if (!(maxFiles >= 1 && maxFiles <= MAX_FILES_LIMIT)) return toast(`1인 1일 최대 파일 수는 1~${MAX_FILES_LIMIT}개입니다.`);
+    if (!(maxFiles >= 1 && maxFiles <= MAX_FILES_LIMIT)) return toast(`1회 예약 최대 파일 수는 1~${MAX_FILES_LIMIT}개입니다.`);
+    const dayFiles = Math.round(Number(q("sDay").value)), dayHard = Math.round(Number(q("sHard").value)), noShowLimit = Math.round(Number(q("sNsLim").value)), semesterStart = q("sSem").value;
+    if (!(dayFiles >= 1 && dayFiles <= 25 && dayHard >= dayFiles && dayHard <= 25)) return toast("하루 기본 파일 수는 1~25개, 하루 최대는 기본 이상 25개 이하로 입력하세요.");
+    if (!(noShowLimit >= 1 && noShowLimit <= 20)) return toast("노쇼 예약 불가 기준은 1~20회로 입력하세요.");
     if (!(noShowMinutes >= 5 && noShowMinutes <= 180)) return toast("노쇼 기준은 5~180분으로 입력하세요.");
     const cancelMinutes = Math.round(Number(q("sCancel").value));
     if (!(cancelMinutes >= 0 && cancelMinutes <= noShowMinutes)) return toast("취소 가능 시간은 0분 이상, 노쇼 기준 이하로 입력하세요.");
@@ -903,7 +958,7 @@ export function adminPage() {
     if (kakaoUrl && !/^https:\/\//.test(kakaoUrl)) return toast("카카오톡 주소는 https:// 로 시작해야 합니다.");
     const usageDays = Math.round(Number(q("sUse").value));
     if (!(usageDays >= 1 && usageDays <= 60)) return toast("활용 사진 등록 기한은 1~60일로 입력하세요.");
-    const v = { maxFiles, noShowMinutes, cancelMinutes, usageDays, materials, purposes, hours: q("sHours").value.trim() || C.HOURS_TEXT, location: q("sLoc").value.trim() || C.LOCATION, contact: q("sCon").value.trim() || C.CONTACT, kakaoUrl };
+    const v = { maxFiles, dayFiles, dayHard, noShowLimit, semesterStart, noShowMinutes, cancelMinutes, usageDays, materials, purposes, hours: q("sHours").value.trim() || C.HOURS_TEXT, location: q("sLoc").value.trim() || C.LOCATION, contact: q("sCon").value.trim() || C.CONTACT, kakaoUrl };
     try { await fb.setDoc(settingsRef, { ...stCache, capacity: stCache.capacity || C.DEFAULT_CAPACITY_PER_HOUR, ...v }); Object.assign(stCache, v); applySite(stCache); fillSite(); toast("운영 값을 저장했습니다."); }
     catch { toast("저장하지 못했습니다."); }
   };
@@ -914,6 +969,19 @@ export function adminPage() {
     catch { toast("저장하지 못했습니다."); }
   };
   q("capSave").onclick = async () => { try { await fb.setDoc(settingsRef, { capacity: cap() }, { merge: true }); toast("저장했습니다."); } catch { toast("저장하지 못했습니다."); } };
+  // 예전(파일 수 기준) 집계를 '예약 1건 = 1명'으로 다시 계산: 오늘 이후 시간대
+  q("recount").onclick = async () => {
+    if (!confirm("오늘 이후 시간대의 예약 인원을 다시 계산할까요? (취소·노쇼 제외, 예약 1건 = 1명)")) return;
+    try {
+      const td = today(), cnt = {};
+      all.filter((r) => r.slotId && r.date >= td && !["canceled", "noshow"].includes(r.status)).forEach((r) => { cnt[r.slotId] = (cnt[r.slotId] || 0) + 1; });
+      const ex = await fb.getDocs(col.counts);
+      ex.docs.filter((d) => d.id.slice(0, 10) >= td).forEach((d) => { if (!(d.id in cnt)) cnt[d.id] = 0; });
+      const ids = Object.keys(cnt);
+      for (let i = 0; i < ids.length; i += 400) { const b = fb.writeBatch(db); ids.slice(i, i + 400).forEach((id) => b.set(fb.doc(col.counts, id), { count: cnt[id], lastReq: "recount" })); await b.commit(); }
+      toast(`시간대 ${ids.length}곳의 예약 인원을 다시 계산했습니다.`);
+    } catch (e) { console.error(e); toast("다시 계산하지 못했습니다."); }
+  };
   q("shared").onchange = (e) => { lsSet("print-shared-device", e.target.checked); toast(e.target.checked ? "공용 PC로 설정했습니다." : "해제했습니다."); };
   q("xl").onclick = async () => (await import("./export.js")).exportXlsx(range());
   q("hw").onclick = async () => (await import("./export.js")).exportReport(range(), "hwpx", loadPhotos);
@@ -935,6 +1003,7 @@ export function adminPage() {
   }));
   watchAll((x) => {
     all = x;
+    q("nsAdmin").innerHTML = noShowSummary(x).html;
     const v = x.filter((r) => !["canceled"].includes(r.status)), fin = x.filter((r) => (STATUS[r.status]?.step ?? -1) >= 2 && r.status !== "printing");
     const sv = x.filter((r) => r.survey), avg = sv.length ? (sv.reduce((a, r) => a + r.survey.rating, 0) / sv.length).toFixed(1) : "-";
     const people = new Set(v.map((r) => r.studentNo)).size, cert = new Set(v.filter((r) => r.cert === "소지").map((r) => r.studentNo)).size;

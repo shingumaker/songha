@@ -4,7 +4,7 @@ import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
   QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site, canCancel, usageOverdue, usageDueAt,
-  CERT_STATE, certFileRef, readCertFile, submitCert, certErrMsg
+  CERT_STATE, certFileRef, readCertFile, submitCert, certErrMsg, semesterNoShows, semesterStart, fileList, isFileErr
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -108,10 +108,10 @@ export function booking() {
       <h2 class="num"><i>2</i>방문 날짜 · 시간</h2>
       <div class="s-cal" id="dates"></div>
       <p class="s-pick" id="pick"></p>
-      <div class="s-files"><span><b>출력할 파일 수</b><small>1인 하루 최대 ${site.maxFiles}개 · 파일 1개 = 1자리</small></span>
+      <div class="s-files"><span><b>출력할 파일 수</b><small>1회 최대 ${site.maxFiles}개 · 하루 ${site.dayFiles}개를 넘으면 <b>출력 대기</b>로 접수 (최대 ${site.dayHard}개)</small></span>
         <span class="stepper"><button type="button" id="fdec" aria-label="줄이기">−</button><b id="fval">${draft.files}</b><button type="button" id="finc" aria-label="늘리기">+</button></span></div>
       <div class="s-times" id="times"></div>
-      <p class="hint">남은 자리가 파일 수보다 적으면 선택할 수 없습니다.<br>취소는 예약 시각 <b>${site.cancelMinutes}분 후</b>까지 가능하며, <b>${site.noShowMinutes}분</b>이 지나도록 방문하지 않으면 노쇼로 처리됩니다.</p>
+      <p class="hint">한 시간에 <b id="capN">${cap}명</b>까지 예약할 수 있습니다.<br>취소는 예약 시각 <b>${site.cancelMinutes}분 후</b>까지 가능하며, <b>${site.noShowMinutes}분</b>이 지나도록 방문하지 않으면 노쇼로 처리됩니다.</p>
 
       <h2 class="num"><i>3</i>조회 비밀번호</h2>
       <label>숫자 4자리 * <small>처음 예약 시 등록, 이후 같은 비밀번호 사용</small>
@@ -125,8 +125,10 @@ export function booking() {
     <div class="s-must"><span>당일</span><p class="s-notice" id="dayNotice">${esc(noticeOf())}</p></div>`);
   // 수령 후 기한 안에 활용 사진을 올리지 않은 기록이 있으면 미리 안내 (예약 시에도 다시 확인)
   if (mySn()) fb.getDocs(fb.query(col.req, fb.where("studentNo", "==", mySn()))).then((q) => {
-    const late = q.docs.map((d) => d.data()).find(usageOverdue), el = document.getElementById("usageWarn");
-    if (late && el) el.innerHTML = usageWarnHtml(late);
+    const rows = q.docs.map((d) => d.data()), late = rows.find(usageOverdue), el = document.getElementById("usageWarn"), ns = semesterNoShows(rows).length;
+    if (el && ns >= site.noShowLimit) el.innerHTML = `<div class="s-card s-late"><b>이번 학기 노쇼 ${ns}회 · 예약 불가</b><p>${semesterStart()} 이후 노쇼가 ${site.noShowLimit}회 이상이라 이번 학기에는 예약할 수 없습니다. 실제로 방문했는데 노쇼로 처리됐다면 센터에 문의해 주세요.</p></div>`;
+    else if (late && el) el.innerHTML = usageWarnHtml(late);
+    else if (el && ns > 0) el.innerHTML = `<p class="hint err">이번 학기 노쇼 ${ns}회 · ${site.noShowLimit}회가 되면 이번 학기 예약이 막힙니다.</p>`;
   }).catch(() => {});
   fb.getDoc(settingsRef).then((s) => { const el = document.getElementById("dayNotice"); if (el) el.textContent = noticeOf(s.exists() ? s.data() : {}); }).catch(() => {});
 
@@ -137,10 +139,10 @@ export function booking() {
     if (!sl.length) { document.getElementById("times").innerHTML = `<p class="hint">이 날은 예약 가능한 시간이 없습니다.</p>`; document.getElementById("sum").textContent = "날짜를 선택하세요"; return; }
     if (draft.time && !sl.includes(draft.time)) draft.time = null;
     document.getElementById("times").innerHTML = sl.map((t) => {
-      const n = counts[`${draft.date}_${t}`] || 0, left = cap - n, dis = left < draft.files || slotPast(draft.date, t);
+      const n = counts[`${draft.date}_${t}`] || 0, left = cap - n, dis = left < 1 || slotPast(draft.date, t);
       if (dis && draft.time === t) draft.time = null;
       return `<button type="button" class="tchip ${draft.time === t ? "on" : ""}" data-time="${t}" ${dis ? "disabled" : ""}>
-        <b>${t}</b><small>${slotPast(draft.date, t) ? "지남" : left <= 0 ? "마감" : `${left}개 가능`}</small></button>`;
+        <b>${t}</b><small>${slotPast(draft.date, t) ? "지남" : left <= 0 ? "마감" : `${left}명 가능`}</small></button>`;
     }).join("");
     document.getElementById("sum").textContent = draft.time ? `${dateLabel(draft.date)} ${draft.time} · 파일 ${draft.files}개` : "시간을 선택하세요";
   };
@@ -154,6 +156,7 @@ export function booking() {
   fb.getDoc(settingsRef).then((s) => {
     const st = s.exists() ? s.data() : {};
     if (st.capacity) cap = st.capacity;
+    const cn = document.getElementById("capN"); if (cn) cn.textContent = `${cap}명`;
     sched = st; dates = bookableDates(st);
     if (!dates.includes(draft.date)) { draft.date = dates[0]; draft.time = null; watch(); }
     drawCal(); drawTimes();
@@ -202,10 +205,13 @@ async function submitBooking(e) {
       const c = first ? null : await fb.getDoc(fb.doc(col.certs, sn)).catch(() => null);
       if (!c || !c.exists() || c.data().status === "rejected") throw new Error("CERT");
     }
-    // 1인 1일 최대 파일 수: 같은 날 이미 예약한 파일 수(취소·노쇼 제외)와 합산
+    // 1인 1일 파일 수: 같은 날 이미 예약한 파일 수(취소·노쇼 제외)와 합산
     let dayUsed = 0;
     if (!first) {
       const mine = await fb.getDocs(fb.query(col.req, fb.where("studentNo", "==", sn)));
+      // 이번 학기 노쇼가 기준 횟수 이상이면 예약 불가
+      const ns = semesterNoShows(mine.docs.map((d) => d.data())).length;
+      if (ns >= site.noShowLimit) throw Object.assign(new Error("NOSHOW"), { ns });
       // 수령 후 기한(기본 7일) 안에 활용 사진을 올리지 않았으면 먼저 등록해야 예약 가능
       const late = mine.docs.map((d) => d.data()).find(usageOverdue);
       if (late) throw Object.assign(new Error("USAGE"), { late });
@@ -213,22 +219,25 @@ async function submitBooking(e) {
     }
     const dRef = fb.doc(col.days, `${sn}_${draft.date}`);
     if (!first) { const dc = await fb.getDoc(dRef).catch(() => null); if (dc && dc.exists()) dayUsed = Math.max(dayUsed, dc.data().count || 0); }
-    if (dayUsed + draft.files > site.maxFiles) { const left = Math.max(0, site.maxFiles - dayUsed); throw Object.assign(new Error("DAYMAX"), { left, dayUsed }); }
+    if (dayUsed + draft.files > site.dayHard) { const left = Math.max(0, site.dayHard - dayUsed); throw Object.assign(new Error("DAYMAX"), { left, dayUsed }); }
+    // 하루 기본 파일 수를 넘으면 '출력 대기'로 접수 (상황에 따라 출력)
+    if (dayUsed + draft.files > site.dayFiles && !confirm(`하루 ${site.dayFiles}개를 넘어 '출력 대기'로 접수됩니다.\n센터 상황에 따라 출력이 늦어지거나 어려울 수 있습니다. 예약할까요?`)) throw new Error("ABORT");
     const id = newId(), now = Date.now(), slotId = `${draft.date}_${draft.time}`;
     await fb.runTransaction(db, async (tx) => {
       const cRef = fb.doc(col.counts, slotId), cSnap = await tx.get(cRef);
       const sSnap = await tx.get(settingsRef);
       const cap = (sSnap.exists() && sSnap.data().capacity) || C.DEFAULT_CAPACITY_PER_HOUR;
       const cur = cSnap.exists() ? cSnap.data().count || 0 : 0;
-      if (cur + draft.files > cap) throw new Error("FULL");
+      if (cur + 1 > cap) throw new Error("FULL");
       const dSnap = first ? null : await tx.get(dRef), dCur = dSnap && dSnap.exists() ? dSnap.data().count || 0 : 0;
-      if (dCur + draft.files > site.maxFiles) throw Object.assign(new Error("DAYMAX"), { left: Math.max(0, site.maxFiles - dCur), dayUsed: dCur });
+      if (dCur + draft.files > site.dayHard) throw Object.assign(new Error("DAYMAX"), { left: Math.max(0, site.dayHard - dCur), dayUsed: dCur });
+      const overDay = dCur + draft.files > site.dayFiles;
       tx.set(fb.doc(col.req, id), {
         id, ownerUid: me.uid, status: "booked", studentNo: sn, name: v("name"), cert: draft.cert,
         date: draft.date, time: draft.time, slotId, files: draft.files, createdAt: now, updatedAt: now,
-        history: [{ status: "booked", at: now, by: "student" }], consentAt: now
+        history: [{ status: "booked", at: now, by: "student" }], consentAt: now, ...(overDay ? { overDay: true } : {})
       });
-      tx.set(cRef, { count: cur + draft.files, lastReq: id });
+      tx.set(cRef, { count: cur + 1, lastReq: id });
       tx.set(dRef, { count: dCur + draft.files, lastReq: id });
       if (first) {
         tx.set(fb.doc(col.students, sn), { keyHash: key, reqId: id, createdAt: now });
@@ -248,7 +257,9 @@ async function submitBooking(e) {
   } catch (err) {
     console.error(err);
     btn.disabled = false; btn.textContent = "예약 신청";
-    if (err.message === "DAYMAX") return toast(err.left ? `${dateLabel(draft.date)}에 이미 ${err.dayUsed}개를 예약했습니다. 하루 최대 ${site.maxFiles}개라 ${err.left}개까지만 더 예약할 수 있습니다.` : `${dateLabel(draft.date)}에는 이미 하루 최대 ${site.maxFiles}개를 모두 예약했습니다.`);
+    if (err.message === "ABORT") return;
+    if (err.message === "NOSHOW") return toast(`이번 학기 노쇼가 ${err.ns}회라 예약할 수 없습니다. (${site.noShowLimit}회 이상 예약 불가) 센터에 문의해 주세요.`);
+    if (err.message === "DAYMAX") return toast(err.left ? `${dateLabel(draft.date)}에 이미 ${err.dayUsed}개를 예약했습니다. 출력 대기를 포함해 하루 최대 ${site.dayHard}개라 ${err.left}개까지만 더 예약할 수 있습니다.` : `${dateLabel(draft.date)}에는 출력 대기를 포함한 하루 최대 ${site.dayHard}개를 모두 예약했습니다.`);
     if (err.message === "CERT") {
       document.getElementById("certBox")?.scrollIntoView({ behavior: "smooth", block: "center" });
       return toast("자격증 소지자는 취득확인서를 올려야 예약할 수 있습니다.");
@@ -368,7 +379,9 @@ async function detail(r) {
     <button class="s-btn primary big">제출하고 완료</button></form>`;
   if (r.status === "surveyed") act = `<p class="s-thanks">모든 과정이 완료되었습니다. 감사합니다!</p>`;
   el.innerHTML = `<section class="s-card"><div class="s-dhead"><span class="badge b-${r.status}">${STATUS[r.status]?.label}</span><small>${esc(r.id)}</small></div>
-    <h2 class="s-title">${esc(r.record?.title || "출력 예약")}</h2><p class="s-lead">${dateLabel(r.date)} ${esc(r.time)} · 파일 ${r.files}개${r.record?.printers ? " · " + r.record.printers.map((p) => p + "번").join(", ") : ""}</p>
+    <h2 class="s-title">${esc(r.record?.title || "출력 예약")}</h2><p class="s-lead">${dateLabel(r.date)} ${esc(r.time)} · 파일 ${r.files}개${r.overDay ? ` <span class="badge b-wait">출력 대기</span>` : ""}</p>
+    ${r.overDay && ["booked", "onsite"].includes(r.status) ? `<p class="hint">하루 ${site.dayFiles}개를 넘어 <b>출력 대기</b>로 접수된 예약입니다. 센터 상황에 따라 출력이 늦어지거나 어려울 수 있습니다.</p>` : ""}
+    ${r.record?.printers?.length ? `<ul class="s-files-list">${fileList(r.record).map((t, i) => `<li class="${isFileErr(r.record, i) ? "err" : ""}">${esc(t)}</li>`).join("")}</ul>` : ""}
     ${tl}</section>
     ${done.length ? `${sec("출력 완료 사진")}<div class="s-photos">${done.map((p) => `<img src="${p.data}" alt="">`).join("")}</div>` : ""}
     ${usage.length ? `${sec("활용 사진")}<div class="s-photos">${usage.map((p) => `<img src="${p.data}" alt="">`).join("")}</div>` : ""}
@@ -412,7 +425,7 @@ function bindDetail(r) {
             const cRef = fb.doc(col.counts, r.slotId), c = await tx.get(cRef);
             const dRef = fb.doc(col.days, `${r.studentNo}_${r.date}`), dc = await tx.get(dRef);
             tx.update(ref, { status: "canceled", updatedAt: Date.now(), history: hist("canceled") });
-            tx.set(cRef, { count: Math.max(0, (c.data()?.count || 0) - r.files), lastReq: r.id });
+            tx.set(cRef, { count: Math.max(0, (c.data()?.count || 0) - 1), lastReq: r.id });
             // 하루 합계가 있으면 함께 줄임 (이 기능 이전 예약은 합계 문서가 없을 수 있음)
             if (dc.exists() && (dc.data().count || 0) >= r.files) tx.set(dRef, { count: dc.data().count - r.files, lastReq: r.id });
           });

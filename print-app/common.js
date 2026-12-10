@@ -206,7 +206,7 @@ export const noticeOf = (st = {}) => (typeof st.notice === "string" && st.notice
 // 관리 화면에서 바꾸는 운영 값 (printSettings/main). 없으면 config.js 기본값
 export const MAX_FILES_LIMIT = 5; // 보안 규칙상 1인 최대 5개
 export const site = {
-  maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, cancelMinutes: C.CANCEL_MINUTES, usageDays: C.USAGE_DAYS, materials: [...C.MATERIALS], purposes: [...C.PURPOSES],
+  maxFiles: C.MAX_FILES_PER_BOOKING, noShowMinutes: C.NO_SHOW_MINUTES, cancelMinutes: C.CANCEL_MINUTES, usageDays: C.USAGE_DAYS, dayFiles: C.DAY_FILES, dayHard: C.DAY_HARD, noShowLimit: C.NOSHOW_LIMIT, semesterStart: "", materials: [...C.MATERIALS], purposes: [...C.PURPOSES],
   location: C.LOCATION, contact: C.CONTACT, hours: C.HOURS_TEXT, kakaoUrl: C.KAKAO_CHANNEL_URL
 };
 const strList = (v) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : null);
@@ -217,6 +217,10 @@ export function applySite(st = {}) {
   site.cancelMinutes = n(st.cancelMinutes, 0, 180) ?? C.CANCEL_MINUTES;
   if (site.cancelMinutes > site.noShowMinutes) site.cancelMinutes = site.noShowMinutes;
   site.usageDays = n(st.usageDays, 1, 60) ?? C.USAGE_DAYS;
+  site.dayFiles = n(st.dayFiles, 1, 25) ?? C.DAY_FILES;
+  site.dayHard = Math.max(site.dayFiles, n(st.dayHard, 1, 25) ?? C.DAY_HARD);
+  site.noShowLimit = n(st.noShowLimit, 1, 20) ?? C.NOSHOW_LIMIT;
+  site.semesterStart = typeof st.semesterStart === "string" && /^\d{4}-\d{2}-\d{2}$/.test(st.semesterStart) ? st.semesterStart : "";
   site.materials = strList(st.materials)?.length ? strList(st.materials) : [...C.MATERIALS];
   site.purposes = strList(st.purposes)?.length ? strList(st.purposes) : [...C.PURPOSES];
   const t = (v, d) => (typeof v === "string" && v.trim() ? v.trim() : d);
@@ -316,4 +320,17 @@ export async function submitCert(sn, name, f) {
 export const certErrMsg = (e) => (e.message === "PDFBIG" ? "PDF는 650KB 이하만 올릴 수 있습니다. 사진(캡처)으로 올려 주세요." : e.message === "TYPE" ? "사진 또는 PDF 파일만 올릴 수 있습니다." : "확인서를 올리지 못했습니다.");
 
 // 파일별 이름·프린터: record.printers[i] ↔ record.fileNames[i]
-export const fileList = (rec = {}) => (rec.printers || []).map((n, i) => `${n}번${rec.fileNames?.[i] ? ` ${rec.fileNames[i]}` : ""}`);
+// printers[i] === 0 이면 파일 오류로 출력 불가(반려), fileErrors[i] = 사유
+export const isFileErr = (rec, i) => rec?.printers?.[i] === 0;
+export const fileList = (rec = {}) => (rec.printers || []).map((n, i) => n === 0
+  ? `${rec.fileNames?.[i] || `파일${i + 1}`} 출력 오류(반려)${rec.fileErrors?.[i] ? `: ${rec.fileErrors[i]}` : ""}`
+  : `${n}번${rec.fileNames?.[i] ? ` ${rec.fileNames[i]}` : ""}`);
+
+// 이번 학기 시작일: 관리 화면 값, 없으면 3/1(1학기)·9/1(2학기) 자동
+export function semesterStart(d = new Date()) {
+  if (site.semesterStart && site.semesterStart <= ymd(d)) return site.semesterStart;
+  const y = d.getFullYear(), m = d.getMonth() + 1;
+  return m >= 9 ? `${y}-09-01` : m >= 3 ? `${y}-03-01` : `${y - 1}-09-01`;
+}
+// 이번 학기 노쇼 (취소된 노쇼는 status가 바뀌어 빠짐)
+export const semesterNoShows = (rows) => rows.filter((r) => r.status === "noshow" && r.date && r.date >= semesterStart());

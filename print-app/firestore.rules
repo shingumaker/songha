@@ -42,7 +42,9 @@ service cloud.firestore {
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     // 관리 화면 설정값 (없으면 기본값)
     function settingsDoc() { return get(/databases/$(database)/documents/printSettings/main).data; }
-    function maxFilesPerDay() { return settingsDoc().get('maxFiles', 5); }
+    // 하루 파일 수: dayFiles(기본 5)까지는 일반, 넘으면 '출력 대기'(overDay), dayHard(기본 10)까지
+    function dayFilesSoft() { return settingsDoc().get('dayFiles', 5); }
+    function maxFilesPerDay() { return settingsDoc().get('dayHard', 10); }
     function cancelMinutes() { return settingsDoc().get('cancelMinutes', 10); }
     function dayPath(sn, date) { return /databases/$(database)/documents/printDayCounts/$(sn + '_' + date); }
     // 예약 시각(한국 시간 날짜·시각 문자열) → timestamp
@@ -118,7 +120,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // 시간별 예약 파일 수
+    // 시간별 예약 인원 (예약 1건 = 1명)
     match /printCounts/{slotId} {
       allow read: if true;
       allow create: if signedIn()
@@ -126,25 +128,26 @@ service cloud.firestore {
         && !exists(reqPath(request.resource.data.lastReq))
         && getAfter(reqPath(request.resource.data.lastReq)).data.ownerUid == request.auth.uid
         && getAfter(reqPath(request.resource.data.lastReq)).data.slotId == slotId
-        && request.resource.data.count == getAfter(reqPath(request.resource.data.lastReq)).data.files
+        && request.resource.data.count == 1
         && request.resource.data.count <= capacity();
+      allow create: if isStaff() && request.resource.data.count is int && request.resource.data.count >= 0;
       allow update: if (isStaff() && request.resource.data.count is int && request.resource.data.count >= 0)
         || (signedIn()
           && request.resource.data.keys().hasOnly(['count', 'lastReq'])
           && (
-            // 새 예약: 파일 수만큼 증가
+            // 새 예약: 1명 증가
             (!exists(reqPath(request.resource.data.lastReq))
               && getAfter(reqPath(request.resource.data.lastReq)).data.ownerUid == request.auth.uid
               && getAfter(reqPath(request.resource.data.lastReq)).data.slotId == slotId
-              && request.resource.data.count == resource.data.count + getAfter(reqPath(request.resource.data.lastReq)).data.files
+              && request.resource.data.count == resource.data.count + 1
               && request.resource.data.count <= capacity())
-            // 예약 취소: 파일 수만큼 감소
+            // 예약 취소: 1명 감소
             || (exists(reqPath(request.resource.data.lastReq))
               && ownsReq(get(reqPath(request.resource.data.lastReq)).data)
               && get(reqPath(request.resource.data.lastReq)).data.status == 'booked'
               && getAfter(reqPath(request.resource.data.lastReq)).data.status == 'canceled'
               && get(reqPath(request.resource.data.lastReq)).data.slotId == slotId
-              && request.resource.data.count == resource.data.count - get(reqPath(request.resource.data.lastReq)).data.files)
+              && request.resource.data.count == resource.data.count - 1)
           ));
       allow delete: if false;
     }
@@ -197,6 +200,9 @@ service cloud.firestore {
         // 1인 하루 최대 파일 수: 같은 저장에서 학번·날짜별 합계(printDayCounts)를 함께 올려야 함
         && existsAfter(dayPath(request.resource.data.studentNo, request.resource.data.date))
         && getAfter(dayPath(request.resource.data.studentNo, request.resource.data.date)).data.lastReq == id
+        // 하루 기본 파일 수를 넘으면 '출력 대기'로만 접수
+        && (getAfter(dayPath(request.resource.data.studentNo, request.resource.data.date)).data.count <= dayFilesSoft()
+          || request.resource.data.overDay == true)
         && !('pin' in request.resource.data) && !('phone' in request.resource.data);
       allow update: if
         (isAdmin() && !changed().hasAny(['ownerUid', 'id', 'createdAt', 'studentNo']))
