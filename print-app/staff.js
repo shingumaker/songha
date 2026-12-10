@@ -5,7 +5,7 @@ import {
   toast, logout, lsSet, isSharedDevice, uploadPhotos, loadPhotos, photosOf, surveyQs, DEFAULT_SURVEY, SURVEY_TYPES, SCALE,
   newId, noticeOf, DEFAULT_NOTICE, site, applySite, MAX_FILES_LIMIT, noShowDue, slotAt, QNA_CATS, qnaPrivRef, qnaStlOf, fitsBuild, BUILD_VOLUME, b64ToBlob,
   photoName, viewPhotos, downloadZip, usageOverdue, usageDueAt,
-  CERT_STATE, certFileRef, downloadDataUrl, fileList, isFileErr, semesterNoShows, semesterStart
+  CERT_STATE, certFileRef, downloadDataUrl, fileList, isFileErr, semesterNoShows, semesterStart, okFiles
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -284,6 +284,16 @@ export function console_() {
 }
 
 // ---------- 이용기록 입력 (장비 선택 → 자동 출력 중) · 완료 후 기록 보기·수정 ----------
+// 하루 파일 수 합계(printDayCounts)를 '출력 가능' 파일 기준으로 다시 맞춤. 반려 파일은 하루 한도에서 빠짐
+async function syncDay(r) {
+  try {
+    const dRef = fb.doc(col.days, `${r.studentNo}_${r.date}`), dc = await fb.getDoc(dRef);
+    if (!dc.exists()) return;
+    const all = await fb.getDocs(fb.query(col.req, fb.where("studentNo", "==", r.studentNo)));
+    const sum = all.docs.map((d) => d.data()).filter((x) => x.date === r.date && !["canceled", "noshow"].includes(x.status)).reduce((a, x) => a + okFiles(x), 0);
+    if ((dc.data().count || 0) !== sum) await fb.writeBatch(db).update(dRef, { count: sum }).commit();
+  } catch (e) { console.warn("하루 파일 수 갱신 실패", e); }
+}
 const FORM_STATUS = ["onsite", "printing", "done", "received", "used", "surveyed"];
 const AFTER_DONE = ["done", "received", "used", "surveyed"];
 // 사진 목록 → 크게 보기·내려받기용 이름 붙이기
@@ -431,7 +441,7 @@ export function record(id) {
       picked.forEach((no, i) => no > 0 && b.set(fb.doc(col.printers, `p${no}`), { status: "busy", reqId: r.id, user: r.name, studentNo: r.studentNo, fileIdx: i + 1, fileTotal: picked.length, fileName: names[i] || "", endAt: formData().end, operator: op, updatedAt: Date.now(), by: actor() }));
       b.update(fb.doc(col.req, r.id), { "record.printers": [...picked], "record.fileNames": names.map((x) => x.trim()), "record.fileErrors": errs.map((x, i) => (picked[i] === 0 ? x.trim() : "")), updatedAt: Date.now(), history: hist("printing", `장비 변경 ${desc}`) });
       mb.disabled = true;
-      try { await b.commit(); toast(`장비를 바꿨습니다: ${desc}`); }
+      try { await b.commit(); toast(`장비를 바꿨습니다: ${desc}`); syncDay(r); }
       catch (err) { console.error(err); toast("장비를 바꾸지 못했습니다."); }
       mb.disabled = false;
     };
@@ -445,7 +455,7 @@ export function record(id) {
       const b = fb.writeBatch(db);
       b.update(fb.doc(col.req, r.id), { status: "printing", record: formData(), updatedAt: Date.now(), history: hist("printing", `${picked.map((n, i) => (n === 0 ? `${names[i]?.trim() || "파일" + (i + 1)} 출력 오류(반려)` : `${n}번${names[i] ? " " + names[i].trim() : ""}`)).join(", ")} · 담당 ${op}`) });
       setPrinters(b, "busy");
-      try { await b.commit(); toast("출력을 시작했습니다."); } catch (e) { console.error(e); toast("저장하지 못했습니다."); }
+      try { await b.commit(); toast("출력을 시작했습니다."); syncDay(r); } catch (e) { console.error(e); toast("저장하지 못했습니다."); }
     };
     const so = document.getElementById("saveOnly");
     if (so) so.onclick = async () => {
@@ -453,7 +463,7 @@ export function record(id) {
       try {
         const n = await pushShots();
         await fb.writeBatch(db).update(fb.doc(col.req, r.id), { record: formData(), ...(n ? { donePhotoCount: doneCount() + n } : {}), updatedAt: Date.now() }).commit();
-        toast(n ? `임시 저장했습니다. 사진 ${n}장도 올렸습니다.` : "임시 저장했습니다."); await drawPhotos();
+        syncDay(r); toast(n ? `임시 저장했습니다. 사진 ${n}장도 올렸습니다.` : "임시 저장했습니다."); await drawPhotos();
       } catch (err) { console.error(err); toast("저장하지 못했습니다."); }
       so.disabled = false;
     };
@@ -474,7 +484,7 @@ export function record(id) {
           // 장비를 옮기고 '장비 변경 저장'을 안 눌렀어도 이전 장비까지 '사용 가능'으로
           (r.record?.printers || []).filter((n) => n > 0 && !picked.includes(n)).forEach((no) => b.set(fb.doc(col.printers, `p${no}`), { status: "ok", updatedAt: Date.now(), by: actor() }));
         }
-        await b.commit();
+        await b.commit(); syncDay(r);
         toast(editOnly ? (n ? `기록을 저장했습니다. 사진 ${n}장을 올렸습니다.` : "기록을 저장했습니다.") : "이용기록을 저장했습니다.");
         if (editOnly) { await drawPhotos(); if (btn) { btn.disabled = false; btn.textContent = label; } }
         else location.hash = listHash();
@@ -1007,7 +1017,7 @@ export function adminPage() {
     const v = x.filter((r) => !["canceled"].includes(r.status)), fin = x.filter((r) => (STATUS[r.status]?.step ?? -1) >= 2 && r.status !== "printing");
     const sv = x.filter((r) => r.survey), avg = sv.length ? (sv.reduce((a, r) => a + r.survey.rating, 0) / sv.length).toFixed(1) : "-";
     const people = new Set(v.map((r) => r.studentNo)).size, cert = new Set(v.filter((r) => r.cert === "소지").map((r) => r.studentNo)).size;
-    q("st").innerHTML = `<div class="o-kpis">${[["누적 예약", v.length], ["이용 학생", people], ["출력 파일", fin.reduce((a, r) => a + r.files, 0)],
+    q("st").innerHTML = `<div class="o-kpis">${[["누적 예약", v.length], ["이용 학생", people], ["출력 파일", fin.reduce((a, r) => a + okFiles(r), 0)],
       ["노쇼", x.filter((r) => r.status === "noshow").length], ["자격증 소지", people ? Math.round(cert / people * 100) + "%" : "-"], ["평균 만족도", avg]]
       .map(([l, n]) => `<div class="o-kpi"><b>${n}</b><span>${l}</span></div>`).join("")}</div>`;
   });

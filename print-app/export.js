@@ -1,6 +1,6 @@
 // 내려받기: 엑셀(.xlsx) / 보고서(.docx — 한글에서 열어 .hwpx로 저장 가능)
 import * as C from "./config.js";
-import { fileList, STATUS, dateLabel, fmtTime, actorLabel, ymd, toast, fb, col } from "./common.js";
+import { fileList, okFiles, STATUS, dateLabel, fmtTime, actorLabel, ymd, toast, fb, col } from "./common.js";
 
 const at = (r, s) => fmtTime((r.history || []).find((h) => h.status === s)?.at);
 const safe = (v) => { const s = String(v ?? ""); return /^[=+\-@]/.test(s) ? "'" + s : s; };   // 수식 주입 방지
@@ -10,7 +10,7 @@ export async function exportXlsx(rows) {
   const notes = await fb.getDocs(col.notes).then((q) => Object.fromEntries(q.docs.map((d) => [d.id, d.data().text]))).catch(() => ({}));
   const recs = rows.map((r) => ({
     접수번호: r.id, 상태: STATUS[r.status]?.label, 예약일: r.date, 시간: r.time, 학번: r.studentNo, 이름: r.name, 자격증: r.cert,
-    학과: r.record?.dept, 파일수: r.files, 장비: fileList(r.record).join(", "), 출력물: r.record?.title,
+    학과: r.record?.dept, 파일수: r.files, 출력가능: okFiles(r), 장비: fileList(r.record).join(", "), 출력물: r.record?.title,
     목적: r.record?.purpose, 재료: r.record?.material, 수량: r.record?.qty, 출력시작: r.record?.start, 출력종료: r.record?.end,
     결과: r.record?.result, 출력담당: r.record?.operator, 처리자: actorLabel(r.record?.by), 출력완료: at(r, "done"), 수령: at(r, "received"), 활용사진: r.usagePhotoCount || 0,
     활용내용: r.usageNote, 만족도: r.survey?.rating, 재이용: r.survey?.again, 의견: r.survey?.comment, 메모: r.record?.memo, 비고: notes[r.id] ?? r.staffNote
@@ -20,7 +20,7 @@ export async function exportXlsx(rows) {
   const month = {};
   rows.filter((r) => r.status !== "canceled").forEach((r) => {
     const m = r.date.slice(0, 7), x = (month[m] ||= { 월: m, 예약: 0, 노쇼: 0, 출력파일: 0, 자격증소지: 0, 만족도합: 0, 응답: 0 });
-    x.예약++; if (r.status === "noshow") x.노쇼++; if (r.record?.result) x.출력파일 += r.files; if (r.cert === "소지") x.자격증소지++;
+    x.예약++; if (r.status === "noshow") x.노쇼++; if (r.record?.result) x.출력파일 += okFiles(r); if (r.cert === "소지") x.자격증소지++;
     if (r.survey) { x.만족도합 += r.survey.rating; x.응답++; }
   });
   const wb = XLSX.utils.book_new();
@@ -48,7 +48,7 @@ export async function exportReport(rows, format, loadPhotos) {
     new Paragraph({ text: `기간 ${dates[0] || "-"} ~ ${dates[dates.length - 1] || "-"} · 작성일 ${ymd(new Date())}`, alignment: AlignmentType.CENTER }),
     new Paragraph({ text: "1. 운영 요약", heading: HeadingLevel.HEADING_1 }),
     table([["예약 건수", rows.filter((r) => r.status !== "canceled").length, "이용 학생 수", new Set(rows.map((r) => r.studentNo)).size],
-      ["출력 파일 수", used.reduce((a, r) => a + r.files, 0), "노쇼", rows.filter((r) => r.status === "noshow").length],
+      ["출력 파일 수", used.reduce((a, r) => a + okFiles(r), 0), "노쇼", rows.filter((r) => r.status === "noshow").length],
       ["자격증 소지 예약", rows.filter((r) => r.cert === "소지").length, "평균 만족도", avg]]),
     new Paragraph({ text: "2. 이용기록 상세", heading: HeadingLevel.HEADING_1 })
   ];

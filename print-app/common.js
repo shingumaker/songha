@@ -106,6 +106,8 @@ export function bookableDates(o = {}) {
   }
   return out;
 }
+// 출력 가능 파일 수: 예약 파일 수에서 '출력 불가(파일 오류)'로 반려된 파일(printers[i] === 0)을 뺀 값
+export const okFiles = (r) => Math.max(0, (Number(r.files) || 0) - (r.record?.printers || []).filter((n) => n === 0).length);
 export function slotPast(date, time) {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(y, m - 1, d, Number(time.slice(0, 2)), Number(time.slice(3, 5)) || 0) < new Date();

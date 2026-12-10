@@ -4,7 +4,7 @@ import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
   QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site, canCancel, usageOverdue, usageDueAt,
-  CERT_STATE, certFileRef, readCertFile, submitCert, certErrMsg, semesterNoShows, semesterStart, fileList, isFileErr
+  CERT_STATE, certFileRef, readCertFile, submitCert, certErrMsg, semesterNoShows, semesterStart, fileList, isFileErr, okFiles
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -215,7 +215,7 @@ async function submitBooking(e) {
       // 수령 후 기한(기본 7일) 안에 활용 사진을 올리지 않았으면 먼저 등록해야 예약 가능
       const late = mine.docs.map((d) => d.data()).find(usageOverdue);
       if (late) throw Object.assign(new Error("USAGE"), { late });
-      dayUsed = mine.docs.map((d) => d.data()).filter((r) => r.date === draft.date && !["canceled", "noshow"].includes(r.status)).reduce((a, r) => a + (r.files || 0), 0);
+      dayUsed = mine.docs.map((d) => d.data()).filter((r) => r.date === draft.date && !["canceled", "noshow"].includes(r.status)).reduce((a, r) => a + okFiles(r), 0);
     }
     const dRef = fb.doc(col.days, `${sn}_${draft.date}`);
     if (!first) { const dc = await fb.getDoc(dRef).catch(() => null); if (dc && dc.exists()) dayUsed = Math.max(dayUsed, dc.data().count || 0); }
