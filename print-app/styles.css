@@ -391,3 +391,11 @@ button.o-thumb { padding: 0; border: 0; background: none; cursor: zoom-in; }
 .o-fl.err { color: #B91C1C; font-weight: 700; }
 .o-oldbtn { margin-top: 12px; padding-top: 10px; border-top: 1px solid #E5E7EB; } .o-oldmemos { margin-top: 8px; }
 .o-nsrow { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 2px 0; } .o-nsrow span { font-size: 13px; }
+/* 학생 현황판 상태 알림 */
+.s-notify { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; font-size: 13px; padding: 10px 12px; border-radius: 12px; background: #F0FBF7; border: 1px solid #1F9D7F; margin-bottom: 12px; }
+.s-notify .s-btn { width: auto; padding: 8px 12px; font-size: 13px; }
+.s-alert { border-color: #1F9D7F; background: #F0FBF7; animation: s-pop .4s ease-out; }
+.s-alert.st-done { border-color: #F59E0B; background: #FFFBEB; }
+.s-alert.st-noshow, .s-alert.st-canceled { border-color: #B3261E; background: #FEF2F2; }
+.s-alert p { margin: 0; }
+@keyframes s-pop { from { transform: scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }

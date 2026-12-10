@@ -299,6 +299,28 @@ export function find() {
 // ---------- 내 현황판 ----------
 const FILTER_MIN = 4; // 기록이 이 개수 이상이면 날짜 선택 표시
 let myDate = ""; // "" = 전체
+const STATUS_ALERT = {
+  printing: "출력을 시작했습니다.", done: "출력이 완료되었습니다. 센터에서 수령해 주세요.", noshow: "노쇼로 처리되었습니다.", canceled: "예약이 취소되었습니다."
+};
+// 짧은 알림음 (외부 파일 없이)
+function beep() {
+  try {
+    const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
+    const c = new A(), o = c.createOscillator(), g = c.createGain();
+    o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.setValueAtTime(0.0001, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.3, c.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.6);
+    o.start(); o.stop(c.currentTime + 0.65); setTimeout(() => c.close(), 1000);
+  } catch { /* 무시 */ }
+}
+function notifyStatus(r) {
+  const msg = `${dateLabel(r.date)} ${r.time} 예약 · ${STATUS_ALERT[r.status]}`;
+  toast(msg); beep();
+  try { navigator.vibrate?.([200, 100, 200]); } catch { /* 무시 */ }
+  const el = document.getElementById("stAlert");
+  if (el) { const d = document.createElement("div"); d.className = `s-card s-alert st-${r.status}`; d.innerHTML = `<b>${esc(STATUS[r.status]?.label || r.status)}</b><p>${esc(msg)}</p>`; el.prepend(d); }
+  if (document.hidden) { const t = document.title; document.title = `🔔 ${STATUS[r.status]?.label || ""} · ${t}`; const back = () => { if (!document.hidden) { document.title = t; document.removeEventListener("visibilitychange", back); } }; document.addEventListener("visibilitychange", back); }
+  try { if ("Notification" in window && Notification.permission === "granted") new Notification("3D프린터 출력 알림", { body: msg, tag: r.id + r.status, icon: "logo.png" }); } catch { /* 모바일 일부 브라우저는 페이지 알림 불가 */ }
+}
 export function my(sel) {
   const sn = mySn();
   if (!sn) { location.hash = "#/find"; return; }
@@ -340,8 +362,20 @@ export function my(sel) {
     const r = rows.find((x) => x.id === sel) || shown.find((x) => !["surveyed", "canceled", "noshow"].includes(x.status)) || shown[0];
     if (r) detail(r); else document.getElementById("detail").innerHTML = "";
   };
+  // 상태 알림: 현황판을 열어 둔 동안 출력 시작·완료 등 상태가 바뀌면 알림(배너·소리·진동·브라우저 알림)
+  let prevSt = null;
+  const alertBox = document.createElement("div"); alertBox.id = "stAlert";
+  document.getElementById("certSt").before(alertBox);
+  const drawAlertBtn = () => {
+    const can = "Notification" in window, on = can && Notification.permission === "granted";
+    alertBox.innerHTML = `<div class="s-notify"><span>🔔 이 화면을 열어 두면 <b>출력 시작·완료</b> 때 알려 드립니다.</span>${can && !on && Notification.permission !== "denied" ? `<button type="button" class="s-btn small" id="nOn">휴대폰 알림도 받기</button>` : on ? `<small>알림 켜짐</small>` : ""}</div>`;
+    const b = document.getElementById("nOn"); if (b) b.onclick = async () => { try { await Notification.requestPermission(); } catch { /* 무시 */ } drawAlertBtn(); };
+  };
+  drawAlertBtn();
   unsubs.push(fb.onSnapshot(fb.query(col.req, fb.where("studentNo", "==", sn)), (s) => {
     rows = s.docs.map((d) => d.data()).sort((a, b) => b.createdAt - a.createdAt);
+    if (prevSt) rows.forEach((r) => { const was = prevSt[r.id]; if (was && was !== r.status && STATUS_ALERT[r.status]) notifyStatus(r); });
+    prevSt = Object.fromEntries(rows.map((r) => [r.id, r.status]));
     render();
   }, () => { document.getElementById("list").innerHTML = `<p class="err">기록을 볼 수 없습니다. <a href="#/find">학번과 비밀번호로 다시 조회</a>해 주세요.</p>`; }));
 }
