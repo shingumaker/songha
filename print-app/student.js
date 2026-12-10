@@ -4,7 +4,7 @@ import {
   db, fb, col, settingsRef, me, STATUS, STUDENT_STEPS, CERTS, esc, dateLabel, fmtTime, bookableDates, slotsFor, slotPast, surveyQs, SCALE,
   newId, pinKey, toast, lsGet, lsSet, isSharedDevice, uploadPhotos, loadPhotos, logout,
   QNA_CATS, STL_MAX_BYTES, STL_CHUNK, maskName, stlInfo, fitsBuild, bufToB64, qnaPrivRef, qnaStlOf, noticeOf, site, canCancel, usageOverdue, usageDueAt,
-  CERT_STATE, certFileRef, readCertFile, submitCert, certErrMsg, semesterNoShows, semesterStart, fileList, isFileErr, okFiles
+  CERT_STATE, certFileRef, readCertFile, submitCert, certErrMsg, semesterNoShows, semesterStart, fileList, isFileErr, okFiles, fileState
 } from "./common.js";
 
 const $app = () => document.getElementById("app");
@@ -423,7 +423,7 @@ async function detail(r) {
   el.innerHTML = `<section class="s-card"><div class="s-dhead"><span class="badge b-${r.status}">${STATUS[r.status]?.label}</span><small>${esc(r.id)}</small></div>
     <h2 class="s-title">${esc(r.record?.title || "출력 예약")}</h2><p class="s-lead">${dateLabel(r.date)} ${esc(r.time)} · 파일 ${r.files}개${r.overDay ? ` <span class="badge b-wait">출력 대기</span>` : ""}</p>
     ${r.overDay && ["booked", "onsite"].includes(r.status) ? `<p class="hint">하루 ${site.dayFiles}개를 넘어 <b>출력 대기</b>로 접수된 예약입니다. 센터 상황에 따라 출력이 늦어지거나 어려울 수 있습니다.</p>` : ""}
-    ${r.record?.printers?.length ? `<ul class="s-files-list">${fileList(r.record).map((t, i) => `<li class="${isFileErr(r.record, i) ? "err" : ""}">${esc(t)}</li>`).join("")}</ul>` : ""}
+    ${r.record?.printers?.length ? `<ul class="s-files-list">${fileList(r.record).map((t, i) => `<li class="${isFileErr(r.record, i) ? "err" : "fs-" + fileState(r.record, i)}">${esc(t)}</li>`).join("")}</ul>` : ""}
     ${tl}</section>
     ${done.length ? `${sec("출력 완료 사진")}<div class="s-photos">${done.map((p) => `<img src="${p.data}" alt="">`).join("")}</div>` : ""}
     ${usage.length ? `${sec("활용 사진")}<div class="s-photos">${usage.map((p) => `<img src="${p.data}" alt="">`).join("")}</div>` : ""}

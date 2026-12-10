@@ -324,9 +324,12 @@ export const certErrMsg = (e) => (e.message === "PDFBIG" ? "PDF는 650KB 이하�
 // 파일별 이름·프린터: record.printers[i] ↔ record.fileNames[i]
 // printers[i] === 0 이면 파일 오류로 출력 불가(반려), fileErrors[i] = 사유
 export const isFileErr = (rec, i) => rec?.printers?.[i] === 0;
+// 파일별 출력 상태 (record.fileStates[i]). 출력 불가는 printers[i] === 0 으로 판단
+export const FILE_STATE = { printing: "출력 중", done: "출력 완료", reprint: "재출력", error: "출력 오류", reject: "출력 불가" };
+export const fileState = (rec, i) => (rec?.printers?.[i] === 0 ? "reject" : rec?.fileStates?.[i] || "");
 export const fileList = (rec = {}) => (rec.printers || []).map((n, i) => n === 0
-  ? `${rec.fileNames?.[i] || `파일${i + 1}`} 출력 오류(반려)${rec.fileErrors?.[i] ? `: ${rec.fileErrors[i]}` : ""}`
-  : `${n}번${rec.fileNames?.[i] ? ` ${rec.fileNames[i]}` : ""}`);
+  ? `${rec.fileNames?.[i] || `파일${i + 1}`} 출력 불가(반려)${rec.fileErrors?.[i] ? `: ${rec.fileErrors[i]}` : ""}`
+  : `${n}번${rec.fileNames?.[i] ? ` ${rec.fileNames[i]}` : ""}${rec.fileStates?.[i] ? ` · ${FILE_STATE[rec.fileStates[i]] || ""}` : ""}`);
 
 // 이번 학기 시작일: 관리 화면 값, 없으면 3/1(1학기)·9/1(2학기) 자동
 export function semesterStart(d = new Date()) {
