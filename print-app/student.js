@@ -57,7 +57,7 @@ export function home() {
       <a class="s-tile s-wide" href="#/qna"><b>Q&amp;A 묻고 답하기</b><span>출력물 · 출력 가능여부(STL 확인) · 기타</span></a>
       ${sec("이용 절차")}
       <ol class="s-flow">${STUDENT_STEPS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>
-      <div class="s-must"><span>필수</span><p>출력물 수령 후 <b>활용 사진</b>과 <b>만족도 조사</b>를<br>꼭 등록해 주세요.</p></div>
+      <div class="s-must"><span>필수</span><p>방문 후 <b>만족도 조사</b>, 수령 후 <b>활용 사진</b>(${site.usageDays}일 안)을<br>꼭 등록해 주세요.</p></div>
       ${site.kakaoUrl ? `<a class="s-btn kakao big" href="${esc(site.kakaoUrl)}" target="_blank" rel="noopener">카카오톡 채널로 문의하기</a>` : ""}
     </div>`, false);
   fb.getDoc(settingsRef).then((s) => { const n = s.exists() && s.data().daysAhead; const el = document.getElementById("ahead"); if (n && el) el.textContent = n; }).catch(() => {});
@@ -324,7 +324,7 @@ function notifyStatus(r) {
 export function my(sel) {
   const sn = mySn();
   if (!sn) { location.hash = "#/find"; return; }
-  shell(`<h1 class="s-h1 g">내 현황판</h1><p class="s-lead">학번 ${esc(sn)}의 예약·이용 기록입니다.</p><div id="certSt"></div><div id="filter"></div><div id="list"><p class="hint">불러오는 중…</p></div><div id="detail"></div>`);
+  shell(`<h1 class="s-h1 g">내 현황판</h1><p class="s-lead">학번 ${esc(sn)}의 예약·이용 기록입니다.</p><div id="svTop"></div><div id="certSt"></div><div id="filter"></div><div id="list"><p class="hint">불러오는 중…</p></div><div id="detail"></div>`);
   let rows = [], cert = undefined;
   // 자격증 취득확인서 상태 (소지로 예약했거나 제출한 적이 있을 때만)
   const drawCert = () => {
@@ -344,8 +344,18 @@ export function my(sel) {
     };
   };
   unsubs.push(fb.onSnapshot(fb.doc(col.certs, sn), (d) => { cert = d.exists() ? d.data() : null; drawCert(); }, () => { cert = null; drawCert(); }));
+  // 만족도 조사: 예약 시각이 지나면(방문 후) 바로 참여. 현황판 맨 위에 가장 최근 1건
+  let svId = null;
+  const drawSurvey = () => {
+    const el = document.getElementById("svTop"); if (!el) return;
+    const r = rows.filter(canSurvey).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
+    if ((r?.id || null) === svId) return; // 작성 중인 내용 유지
+    svId = r?.id || null;
+    el.innerHTML = r ? surveyForm(r, `${dateLabel(r.date)} ${esc(r.time)} 방문은 어떠셨나요? 1분이면 끝나요.`) : "";
+    if (r) bindSurvey(r);
+  };
   const render = () => {
-    drawCert();
+    drawCert(); drawSurvey();
     const list = document.getElementById("list"), filter = document.getElementById("filter");
     if (!list) return;
     const dates = [...new Set(rows.map((r) => r.date))].sort().reverse();
@@ -386,7 +396,7 @@ async function detail(r) {
   const step = STATUS[r.status]?.step ?? -1;
   const at = {}; (r.history || []).forEach((h) => { at[STATUS[h.status]?.step] = h.at; });
   const tl = step < 0 ? `<div class="s-stop">${STATUS[r.status]?.label || esc(r.status)}</div>` : `<ol class="s-tl">${STUDENT_STEPS.map((t, i) => {
-    const done = i < step || (i === step && ["done", "received", "used", "surveyed"].includes(r.status) && i !== 3 && i !== 4 && i !== 5) || r.status === "surveyed";
+    const done = i < step || (i === step && ["done", "received", "used", "surveyed"].includes(r.status) && i !== 3 && i !== 4 && i !== 5) || r.status === "surveyed" || (i === 5 && !!r.survey);
     const cls = r.status === "surveyed" || i < step ? "past" : i === step ? "now" : "";
     return `<li class="${done ? "past" : cls}"><i>${i + 1}</i><b>${t}</b><small>${at[i] ? fmtTime(at[i]) : ""}</small></li>`;
   }).join("")}</ol>`;
@@ -407,10 +417,8 @@ async function detail(r) {
     <label>어떻게 활용했나요? *<textarea name="note" rows="3" required maxlength="500"></textarea></label>
     <label class="check"><input type="checkbox" required><span>사진에 개인정보가 없음을 확인했습니다.</span></label>
     <button class="s-btn primary big">등록</button></form>`;
-  if (r.status === "used") act = `<form class="s-card dash o" id="sf"><h2>6단계 · 만족도 조사</h2>
-    <fieldset><legend>전체 만족도</legend><div class="stars" id="stars">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-star="${n}" aria-label="${n}점">★</button>`).join("")}</div></fieldset>
-    <div id="sq"><p class="hint">문항 불러오는 중…</p></div>
-    <button class="s-btn primary big">제출하고 완료</button></form>`;
+  if (r.status === "used") act = r.survey ? `<p class="s-thanks">모든 과정이 완료되었습니다. 감사합니다!</p>` : `<p class="hint">현황판 <b>맨 위 만족도 조사</b>에 참여하면 모든 과정이 끝납니다.</p>`;
+  if (r.survey && r.status !== "surveyed") act += `<p class="hint">✓ 만족도 조사 참여 완료 (★${r.survey.rating})</p>`;
   if (r.status === "surveyed") act = `<p class="s-thanks">모든 과정이 완료되었습니다. 감사합니다!</p>`;
   el.innerHTML = `<section class="s-card"><div class="s-dhead"><span class="badge b-${r.status}">${STATUS[r.status]?.label}</span><small>${esc(r.id)}</small></div>
     <h2 class="s-title">${esc(r.record?.title || "출력 예약")}</h2><p class="s-lead">${dateLabel(r.date)} ${esc(r.time)} · 파일 ${r.files}개${r.overDay ? ` <span class="badge b-wait">출력 대기</span>` : ""}</p>
@@ -493,11 +501,24 @@ function bindDetail(r) {
     btn.disabled = true; btn.textContent = "업로드 중…";
     try {
       await uploadPhotos(r.id, "usage", files);
-      await fb.writeBatch(db).update(fb.doc(col.req, r.id), { status: "used", usedAt: Date.now(), updatedAt: Date.now(), usageNote: uf.note.value.trim(), usagePhotoCount: files.length, history: hist("used") }).commit();
+      const t = Date.now(), fin = !!r.survey; // 만족도 조사를 먼저 했으면 바로 완료
+      await fb.writeBatch(db).update(fb.doc(col.req, r.id), { status: fin ? "surveyed" : "used", usedAt: t, updatedAt: t, usageNote: uf.note.value.trim(), usagePhotoCount: files.length,
+        history: fin ? fb.arrayUnion({ status: "used", at: t, by: "student" }, { status: "surveyed", at: t + 1, by: "student" }) : hist("used") }).commit();
     } catch (err) { console.error(err); btn.disabled = false; btn.textContent = "등록"; toast("업로드하지 못했습니다."); }
   };
+}
+
+const canSurvey = (r) => !r.survey && !["canceled", "noshow"].includes(r.status) && slotPast(r.date, r.time);
+function surveyForm(r, lead) {
+  return `<form class="s-card dash o s-svtop" id="sf"><h2>⭐ 만족도 조사</h2><p class="hint">${lead}</p>
+    <fieldset><legend>전체 만족도</legend><div class="stars" id="stars">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-star="${n}" aria-label="${n}점">★</button>`).join("")}</div></fieldset>
+    <div id="sq"><p class="hint">문항 불러오는 중…</p></div>
+    <button class="s-btn primary big">제출</button></form>`;
+}
+function bindSurvey(r) {
   const sf = document.getElementById("sf");
-  if (sf) {
+  if (!sf) return;
+  {
     let rating = 0, qs = surveyQs();
     const nm = (q) => "q_" + esc(q.id), lab = (q) => `${esc(q.label)}${q.required ? " *" : ""}`;
     const drawQs = () => { document.getElementById("sq").innerHTML = qs.map((q) => {
@@ -521,14 +542,14 @@ function bindDetail(r) {
       const miss = qs.find((q) => q.type === "multi" && q.required && !f.getAll("q_" + q.id).length);
       if (miss) return toast(`'${miss.label}'에서 하나 이상 골라 주세요.`);
       try {
-        await fb.writeBatch(db).update(fb.doc(col.req, r.id), { status: "surveyed", updatedAt: Date.now(), history: hist("surveyed"),
+        const fin = r.status === "used"; // 활용 사진까지 냈으면 완료 처리, 아니면 응답만 저장
+        await fb.writeBatch(db).update(fb.doc(col.req, r.id), { ...(fin ? { status: "surveyed", history: hist("surveyed") } : {}), updatedAt: Date.now(),
           survey: (() => { const answers = {}; qs.forEach((q) => { answers[q.id] = q.type === "multi" ? f.getAll("q_" + q.id).map(String).join(", ") : String(f.get("q_" + q.id) || "").trim(); });
             return { rating, answers, labels: Object.fromEntries(qs.map((q) => [q.id, q.label])), again: answers.again || "", comment: answers.comment || "", at: Date.now() }; })() }).commit();
         toast("감사합니다!");
       } catch { toast("제출하지 못했습니다."); }
     };
-  }
-}
+  }}
 
 // ---------- Q&A (실명제: 학번·이름 필수, 공개 글에는 가린 이름만 표시) ----------
 export function qna(sel) {

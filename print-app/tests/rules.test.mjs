@@ -54,6 +54,10 @@ await t('manager approves cert', ok(updateDoc(doc(M, 'printCerts/2025'), { statu
 await t('student cannot overwrite approved cert', no(certB(A, 'pending')));
 // 취소 마감(예약 시각 + 10분) 지난 예약은 취소 불가
 await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'printRequests', 'OLD'), { id: 'OLD', ownerUid: 'A', status: 'booked', studentNo: '2025', date: '2026-01-05', time: '13:00', slotId: '2026-01-05_13:00', files: 1, history: [] }); });
+await t('early survey before slot rejected', no(updateDoc(doc(A, 'printRequests', 'R1'), { survey: { rating: 5 }, updatedAt: 2 })));
+await t('survey after slot time (status kept)', ok(updateDoc(doc(A, 'printRequests', 'OLD'), { survey: { rating: 4 }, updatedAt: 2 })));
+await t('survey only once', no(updateDoc(doc(A, 'printRequests', 'OLD'), { survey: { rating: 1 }, updatedAt: 3 })));
+await t('survey cannot change status', no(updateDoc(doc(A, 'printRequests', 'OLD'), { status: 'done', updatedAt: 4 })));
 await t('late cancel rejected', no(updateDoc(doc(A, 'printRequests', 'OLD'), { status: 'canceled', updatedAt: 3 })));
 await t('manager lists all', ok(getDocs(collection(M, 'printRequests'))));
 await t('manager records done', ok(updateDoc(doc(M, 'printRequests', 'R1'), { status: 'done', record: { title: 'x' } })));

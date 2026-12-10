@@ -399,3 +399,4 @@ button.o-thumb { padding: 0; border: 0; background: none; cursor: zoom-in; }
 .s-alert.st-noshow, .s-alert.st-canceled { border-color: #B3261E; background: #FEF2F2; }
 .s-alert p { margin: 0; }
 @keyframes s-pop { from { transform: scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
+.s-svtop { border-width: 3px; border-style: solid; box-shadow: 0 6px 0 #FF7A1A33; }

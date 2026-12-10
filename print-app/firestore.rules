@@ -213,8 +213,15 @@ service cloud.firestore {
             && request.time < slotTime(resource.data) + duration.value(cancelMinutes(), 'm'))
           || (resource.data.status == 'done' && request.resource.data.status == 'received'
             && changed().hasOnly(['status', 'history', 'updatedAt', 'receivedAt']))
-          || (resource.data.status == 'received' && request.resource.data.status == 'used'
+          || (resource.data.status == 'received'
+            && (request.resource.data.status == 'used' || (request.resource.data.status == 'surveyed' && 'survey' in resource.data))
             && changed().hasOnly(['status', 'history', 'updatedAt', 'usedAt', 'usageNote', 'usagePhotoCount']))
+          // 만족도 조사: 예약 시각 이후(방문 후) 바로, 1회만. 상태는 그대로
+          || (changed().hasOnly(['survey', 'updatedAt']) && !('survey' in resource.data)
+            && !(resource.data.status in ['canceled', 'noshow'])
+            && request.time >= slotTime(resource.data)
+            && request.resource.data.survey.rating is int
+            && request.resource.data.survey.rating >= 1 && request.resource.data.survey.rating <= 5)
           || (resource.data.status == 'used' && request.resource.data.status == 'surveyed'
             && changed().hasOnly(['status', 'history', 'updatedAt', 'survey'])
             && request.resource.data.survey.rating is int
